@@ -5,12 +5,13 @@ Runs mtr from this server to a public host and returns every hop with the most
 trustworthy location it can find for it. The web page in web/ draws the result
 on a map.
 
-    GET <prefix>/api?host=<hostname or IP>   trace a host, JSON
+    GET <prefix>/api/challenge                a proof-of-work puzzle, JSON
+    GET <prefix>/api?host=<host>&pow=<puzzle>:<nonce>   trace a host, JSON
     GET <prefix>/api/info                     where this server is, JSON
 
 It listens on 127.0.0.1 by default; put nginx (or another proxy) in front.
 """
-import ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
+import hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -21,7 +22,13 @@ from cities import CITIES, CODES  # noqa: E402
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
 MAX_CONCURRENT = int(os.environ.get("MENZIL_MAX_TRACES", "3"))  # mtr runs at once, server-wide
-RATE = (int(os.environ.get("MENZIL_RATE", "6")), 60)    # traces per client address per minute
+RATE = int(os.environ.get("MENZIL_RATE", "6"))                 # fresh traces per client network per minute
+RATE_HOUR = int(os.environ.get("MENZIL_RATE_HOUR", "30"))      # ... and per hour
+TARGET_RATE = int(os.environ.get("MENZIL_TARGET_RATE", "10"))  # fresh traces into one target network per hour
+GLOBAL_RATE = int(os.environ.get("MENZIL_GLOBAL_RATE", "300")) # fresh traces per hour, server-wide
+CACHE_TTL = int(os.environ.get("MENZIL_CACHE", "300"))         # seconds a result is reused for the same target
+POW_BITS = int(os.environ.get("MENZIL_POW_BITS", "16"))        # proof-of-work difficulty; 0 turns it off
+POW_TTL = 600
 GEO_TTL = 24 * 3600
 KM_PER_MS_RTT = 100      # light in fiber covers ~200 km per ms one way, so ~100 km per ms of round trip
 SLACK_KM = 50
@@ -31,7 +38,6 @@ UA = "menzil (+https://github.com/mhmtkcn/menzil)"
 CONFIDENT = ("exchange", "router name", "measured")
 
 slots = threading.BoundedSemaphore(MAX_CONCURRENT)
-hits, hits_lock = {}, threading.Lock()
 geo_cache, geo_lock = {}, threading.Lock()
 ipmap_cache, ipmap_lock = {}, threading.Lock()
 ix_nets = []             # [(ip_network, exchange name, city, country)] from PeeringDB
@@ -39,19 +45,119 @@ pool = ThreadPoolExecutor(8)
 
 
 # ---------------------------------------------------------------- input and limits
-def rate_ok(client):
+class Limiter:
+    """Sliding-window counter per key. The table is bounded, so forged keys cannot grow it forever."""
+
+    def __init__(self, limit, window):
+        self.limit, self.window, self.seen, self.lock = limit, window, {}, threading.Lock()
+
+    def peek(self, key):
+        now = time.time()
+        with self.lock:
+            q = [t for t in self.seen.get(key, []) if now - t < self.window]
+            self.seen[key] = q
+            return len(q) < self.limit
+
+    def add(self, key):
+        now = time.time()
+        with self.lock:
+            self.seen.setdefault(key, []).append(now)
+            if len(self.seen) > 20000:
+                for k in [k for k, v in self.seen.items() if not v or now - v[-1] > self.window]:
+                    self.seen.pop(k, None)
+
+
+per_minute, per_hour = Limiter(RATE, 60), Limiter(RATE_HOUR, 3600)
+per_target, overall = Limiter(TARGET_RATE, 3600), Limiter(GLOBAL_RATE, 3600)
+cache, cache_lock = {}, threading.Lock()
+pow_secret, pow_used, pow_lock = os.urandom(32), {}, threading.Lock()
+
+
+def network_of(addr):
+    """Group addresses the way one user or one site usually holds them: a /24, or a /48 for IPv6."""
+    try:
+        a = ipaddress.ip_address(addr)
+    except ValueError:
+        return addr
+    return str(ipaddress.ip_network(f"{a}/{24 if a.version == 4 else 48}", strict=False))
+
+
+def check_limits(client_net, target_net):
+    """None if a fresh trace may run now (and counts it), else the reason it may not."""
+    if not (per_minute.peek(client_net) and per_hour.peek(client_net)):
+        return "Too many traces from your network. Please wait a few minutes and try again."
+    if not per_target.peek(target_net):
+        return "That network has been traced a lot in the last hour. Please try again later."
+    if not overall.peek("all"):
+        return "This server has run its hourly share of traces. Please try again later."
+    for lim, key in ((per_minute, client_net), (per_hour, client_net), (per_target, target_net), (overall, "all")):
+        lim.add(key)
+    return None
+
+
+def cached(ip):
+    with cache_lock:
+        c = cache.get(ip)
+        if c and time.time() - c[0] < CACHE_TTL:
+            return c
+        return None
+
+
+def store(ip, result):
     now = time.time()
-    with hits_lock:
-        q = [t for t in hits.get(client, []) if now - t < RATE[1]]
-        if len(q) >= RATE[0]:
-            hits[client] = q
-            return False
-        q.append(now)
-        hits[client] = q
-        if len(hits) > 10000:  # keep the table bounded
-            for k in [k for k, v in hits.items() if not v or now - v[-1] > RATE[1]]:
-                hits.pop(k, None)
+    with cache_lock:
+        cache[ip] = (now, result)
+        if len(cache) > 5000:
+            for k in [k for k, v in cache.items() if now - v[0] >= CACHE_TTL]:
+                cache.pop(k, None)
+
+
+# A small proof-of-work puzzle stands in for a CAPTCHA: the browser spends about a second
+# of CPU finding a nonce, which is nothing for one visitor and expensive for a bot
+# sending thousands of traces. No third party sees the visitor.
+def pow_sign(stamp, client_net):
+    return hmac.new(pow_secret, f"{stamp}|{client_net}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def pow_challenge(client_net):
+    stamp = f"{int(time.time())}.{os.urandom(8).hex()}"
+    return {"challenge": f"{stamp}.{pow_sign(stamp, client_net)}", "bits": POW_BITS}
+
+
+def leading_zero_bits(digest):
+    n = 0
+    for b in digest:
+        if b:
+            return n + 8 - b.bit_length()
+        n += 8
+    return n
+
+
+def pow_ok(token, client_net):
+    if POW_BITS <= 0:
         return True
+    try:
+        challenge, nonce = token.rsplit(":", 1)
+        ts, rnd, sig = challenge.split(".")
+        if not nonce.isdigit() or len(nonce) > 12:
+            return False
+    except ValueError:
+        return False
+    now = time.time()
+    if not ts.isdigit() or not 0 <= now - int(ts) < POW_TTL:
+        return False
+    if not hmac.compare_digest(sig, pow_sign(f"{ts}.{rnd}", client_net)):
+        return False
+    if leading_zero_bits(hashlib.sha256(f"{challenge}:{nonce}".encode()).digest()) < POW_BITS:
+        return False
+    with pow_lock:
+        if challenge in pow_used:
+            return False                                 # each puzzle buys one trace
+        pow_used[challenge] = now
+        if len(pow_used) > 20000:
+            for k in [k for k, t in pow_used.items() if now - t > POW_TTL]:
+                pow_used.pop(k, None)
+    return True
 
 
 def resolve(target):
@@ -280,7 +386,7 @@ def parse_mtr(report):
 
 
 def trace(ip, fam):
-    p = subprocess.run(["mtr", fam, "--json", "-b", "-z", "-c", CYCLES, "--gracetime", "2", ip],
+    p = subprocess.run(["mtr", fam, "--json", "-b", "-z", "-c", CYCLES, "-m", "30", "--gracetime", "2", ip],
                        capture_output=True, text=True, timeout=90)
     if p.returncode != 0:
         raise RuntimeError("mtr failed")
@@ -325,16 +431,25 @@ class Handler(BaseHTTPRequestHandler):
             ip, g = source_geo()
             asn = (g.get("as") or "").split(" ")[0] if g else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None})
+        client = network_of(self.headers.get("X-Real-IP") or self.client_address[0])
+        if path.endswith("/api/challenge"):
+            return self.send_json(200, pow_challenge(client))
         if not path.endswith("/api"):
             return self.send_json(404, {"error": "not found"})
-        target = (parse_qs(u.query).get("host") or [""])[0][:255]
-        client = self.headers.get("X-Real-IP") or self.client_address[0]
+        q = parse_qs(u.query)
+        target = (q.get("host") or [""])[0][:255].strip()
         try:
             ip, fam = resolve(target)
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
-        if not rate_ok(client):
-            return self.send_json(429, {"error": "Too many traces. Please wait a minute and try again."})
+        hit = cached(ip)
+        if hit:                                          # no new packets: same answer for everyone for a few minutes
+            return self.send_json(200, dict(hit[1], target=target, cached=True, age=int(time.time() - hit[0])))
+        if not pow_ok((q.get("pow") or [""])[0][:200], client):
+            return self.send_json(403, {"error": "The browser check failed or expired. Reload the page and try again.", "pow": True})
+        reason = check_limits(client, network_of(ip))
+        if reason:
+            return self.send_json(429, {"error": reason})
         if not slots.acquire(blocking=False):
             return self.send_json(503, {"error": "The server is busy running other traces. Try again in a few seconds."})
         try:
@@ -348,8 +463,9 @@ class Handler(BaseHTTPRequestHandler):
         ipmaps = dict(zip(pub, pool.map(from_ipmap, pub)))
         registered = geolocate(pub)
         place_hops(hops, (src_g["lat"], src_g["lon"]) if src_g else None, registered, ipmaps)
-        self.send_json(200, {"target": target.strip(), "ip": ip, "source": {"ip": src, "geo": src_g},
-                             "hops": hops, "cycles": int(CYCLES)})
+        result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "hops": hops, "cycles": int(CYCLES)}
+        store(ip, result)
+        self.send_json(200, dict(result, cached=False, age=0))
 
     def log_message(self, fmt, *args):
         pass  # don't log visitors' addresses or what they trace

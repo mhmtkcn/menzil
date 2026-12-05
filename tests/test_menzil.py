@@ -106,5 +106,75 @@ class Placement(unittest.TestCase):
         self.assertIsNone(out["geo"])
 
 
+def solve(challenge, bits):
+    import hashlib
+    n = 0
+    while menzil.leading_zero_bits(hashlib.sha256(f"{challenge}:{n}".encode()).digest()) < bits:
+        n += 1
+    return f"{challenge}:{n}"
+
+
+class ProofOfWork(unittest.TestCase):
+    def setUp(self):
+        self.bits, menzil.POW_BITS = menzil.POW_BITS, 8
+
+    def tearDown(self):
+        menzil.POW_BITS = self.bits
+
+    def test_solved_puzzle_works_once(self):
+        c = menzil.pow_challenge("203.0.113.0/24")["challenge"]
+        tok = solve(c, 8)
+        self.assertTrue(menzil.pow_ok(tok, "203.0.113.0/24"))
+        self.assertFalse(menzil.pow_ok(tok, "203.0.113.0/24"))   # no replay
+
+    def test_bound_to_client_network(self):
+        tok = solve(menzil.pow_challenge("203.0.113.0/24")["challenge"], 8)
+        self.assertFalse(menzil.pow_ok(tok, "198.51.100.0/24"))
+
+    def test_rejects_garbage_and_unsolved(self):
+        c = menzil.pow_challenge("203.0.113.0/24")["challenge"]
+        for tok in ("", "x", "a:b", c, c + ":abc", "1.2.3:4"):
+            self.assertFalse(menzil.pow_ok(tok, "203.0.113.0/24"), tok)
+
+    def test_expired(self):
+        stamp = f"{int(menzil.time.time()) - 3600}.00"
+        c = f"{stamp}.{menzil.pow_sign(stamp, 'n')}"
+        self.assertFalse(menzil.pow_ok(solve(c, 8), "n"))
+
+
+class Limits(unittest.TestCase):
+    def setUp(self):
+        menzil.per_minute.seen.clear(); menzil.per_hour.seen.clear()
+        menzil.per_target.seen.clear(); menzil.overall.seen.clear()
+
+    def test_client_limit(self):
+        for i in range(menzil.RATE):
+            self.assertIsNone(menzil.check_limits("c", f"t{i}"))
+        self.assertIn("your network", menzil.check_limits("c", "t-new"))
+
+    def test_target_limit(self):
+        for i in range(menzil.TARGET_RATE):
+            self.assertIsNone(menzil.check_limits(f"c{i}", "victim"))
+        self.assertIn("That network", menzil.check_limits("someone-else", "victim"))
+
+    def test_refused_trace_does_not_count(self):
+        for i in range(menzil.TARGET_RATE):
+            menzil.check_limits(f"c{i}", "victim")
+        menzil.check_limits("me", "victim")
+        self.assertEqual(len(menzil.per_minute.seen.get("me", [])), 0)
+
+    def test_networks(self):
+        self.assertEqual(menzil.network_of("203.0.113.77"), "203.0.113.0/24")
+        self.assertEqual(menzil.network_of("2001:db8:1:2::5"), "2001:db8:1::/48")
+
+
+class Cache(unittest.TestCase):
+    def test_reuse_then_expire(self):
+        menzil.store("192.0.2.9", {"hops": []})
+        self.assertIsNotNone(menzil.cached("192.0.2.9"))
+        menzil.cache["192.0.2.9"] = (menzil.time.time() - menzil.CACHE_TTL - 1, {})
+        self.assertIsNone(menzil.cached("192.0.2.9"))
+
+
 if __name__ == "__main__":
     unittest.main()

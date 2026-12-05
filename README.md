@@ -49,17 +49,38 @@ Every hop on the page shows which method placed it.
 
 ## Security
 
+Menzil sends packets to whatever host a visitor names, so it is built so it
+can't be turned into an attack or scanning tool:
+
+- **Tiny, fixed probes.** Each trace is `mtr` with 3 ICMP probes per hop
+  and at most 30 hops: about 90 small packets, sent one second apart.
+  Visitors can't change the count, size, rate or protocol.
+- **Results are reused.** A target traced in the last 5 minutes gets the
+  saved result. No new packets are sent, however many people ask.
+- **Per-target limit.** At most 10 fresh traces an hour into one target
+  network (a /24, or a /48 for IPv6), whoever asks. Sweeping a network
+  stops there.
+- **Per-visitor limits.** 6 traces a minute and 30 an hour per visitor
+  network, and 300 an hour for the whole server. No more than 3 traces run
+  at once. Refused requests don't count against anyone.
+- **Browser check instead of a CAPTCHA.** Before a fresh trace, the page
+  solves a small proof-of-work puzzle (about a second of CPU, done in the
+  background while the visitor types). Each puzzle is signed for the
+  visitor's network, expires in 10 minutes, and buys one trace. That costs
+  a person nothing but makes scripted mass use expensive. No third-party
+  CAPTCHA service sees the visitor.
 - **Input is checked before anything runs.** A target must be an IP address
   or a valid hostname. It is passed to `mtr` as one argument, never through
   a shell.
 - **Public targets only.** Private, loopback, link-local, CGNAT and other
   special addresses are refused, after DNS resolution, so a hostname cannot
   point Menzil into your own network.
-- **Limits.** Each client gets 6 traces a minute and the server runs at most
-  3 at once. The nginx example adds a second limit in front.
 - **Sandboxed.** The systemd unit runs it as a throwaway user with a
   read-only filesystem. Its only extra right is raw sockets for `mtr`.
 - **No logs.** Menzil does not log visitors' addresses or what they trace.
+  The limit counters hold network prefixes in memory for at most an hour.
+
+The nginx example adds one more request limit in front of all of this.
 
 ## What it does not do
 
@@ -92,19 +113,30 @@ Environment variables, set in the systemd unit:
     MENZIL_PORT         port (default 8090)
     MENZIL_CYCLES       probes per hop (default 3)
     MENZIL_MAX_TRACES   traces running at once, server-wide (default 3)
-    MENZIL_RATE         traces per client per minute (default 6)
+    MENZIL_RATE         fresh traces per visitor network per minute (default 6)
+    MENZIL_RATE_HOUR    ... and per hour (default 30)
+    MENZIL_TARGET_RATE  fresh traces into one target network per hour (default 10)
+    MENZIL_GLOBAL_RATE  fresh traces per hour, server-wide (default 300)
+    MENZIL_CACHE        seconds a result is reused for the same target (default 300)
+    MENZIL_POW_BITS     browser check difficulty; each bit doubles the work,
+                        0 turns it off (default 16)
 
 ## API
 
-    GET /mtr/api?host=example.com    trace a host
-    GET /mtr/api/info                where this server is
+    GET /mtr/api/challenge                        a puzzle: {"challenge", "bits"}
+    GET /mtr/api?host=example.com&pow=CHALLENGE:N  trace a host
+    GET /mtr/api/info                             where this server is
+
+`N` is a number such that SHA-256 of `CHALLENGE:N` starts with `bits`
+zero bits. Saved results don't need a solved puzzle.
 
 ## Test
 
     python3 -m unittest -v
 
 Offline tests for router-name parsing, the speed-of-light check, input
-checks, `mtr` output parsing and hop placement.
+checks, `mtr` output parsing, hop placement, the browser check, the limits
+and the result cache.
 
 ## Data sources
 

@@ -219,7 +219,7 @@
     <div class="card"><b><span class="m m-estimated" style="margin:0">estimated</span></b>Answers as fast as an earlier hop, so it sits beside it.</div>
     <div class="card"><b><span class="m m-registered" style="margin:0">registered</span></b>Only the IP registration (<a href="https://ip-api.com/">ip-api.com</a>) is known. Least reliable.</div>
   </section>
-  <footer>Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Up to 6 traces per minute. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</footer>
+  <footer>Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Results are reused for 5 minutes, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -411,22 +411,49 @@
     timer = setInterval(function () { var s = (Date.now() - t0) / 1000; bar.style.width = Math.min(95, s / 12 * 100) + '%';
       statusEl.textContent = s < 7 ? 'Sending probes to ' + current + '…' : s < 11 ? 'Locating each hop…' : 'Almost there…'; }, 250);
   }
+  /* ---------- browser check: a small proof-of-work puzzle instead of a CAPTCHA ---------- */
+  var enc = new TextEncoder(), pending = null;
+  function zeroBits(buf) { var b = new Uint8Array(buf), n = 0; for (var i = 0; i < b.length; i++) { if (b[i]) { return n + Math.clz32(b[i]) - 24; } n += 8; } return n; }
+  function solve(c) {
+    if (!c.bits) return Promise.resolve(c.challenge + ':0');
+    var n = 0;
+    function batch() {
+      var ps = [];
+      for (var i = 0; i < 2000; i++, n++) ps.push(crypto.subtle.digest('SHA-256', enc.encode(c.challenge + ':' + n)));
+      var base = n - 2000;
+      return Promise.all(ps).then(function (hs) {
+        for (var i = 0; i < hs.length; i++) if (zeroBits(hs[i]) >= c.bits) return c.challenge + ':' + (base + i);
+        return batch();
+      });
+    }
+    return batch();
+  }
+  function prepare() {   // solved in the background so it is usually ready before the visitor presses Trace
+    pending = fetch('api/challenge').then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(solve);
+    pending.catch(function () { pending = null; });
+    return pending;
+  }
+  function token() { return pending || prepare(); }
+
   var current = '';
   function start(t) {
     t = (t || '').trim(); if (!t || go.disabled) return;
     current = t; host.value = t; history.replaceState(null, '', '?host=' + encodeURIComponent(t));
     go.disabled = true; setStatus('Sending probes to ' + t + '…'); progress(true);
-    fetch('api?host=' + encodeURIComponent(t))
+    token().catch(function () { return ''; }).then(function (pw) {
+      pending = null;
+      return fetch('api?host=' + encodeURIComponent(t) + '&pow=' + encodeURIComponent(pw));
+    })
       .then(function (r) { return r.json().catch(function () { return { error: 'Unexpected response from the server.' }; }).then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {
         if (!x.ok) throw new Error(x.j.error || 'Something went wrong.');
-        var d = x.j; d.when = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
-        setStatus('Done: ' + d.hops.length + ' hops to ' + d.target + '. Copy the report, share the link, or trace another host.');
+        var d = x.j; d.when = new Date(Date.now() - (d.age || 0) * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+        setStatus('Done: ' + d.hops.length + ' hops to ' + d.target + (d.cached ? ', from a trace ' + (d.age < 60 ? d.age + ' s' : Math.round(d.age / 60) + ' min') + ' ago' : '') + '. Copy the report, share the link, or trace another host.');
         render(d); remember(d.target);
         $('summary').scrollIntoView({ behavior: 'smooth', block: 'start' });
       })
       .catch(function (e) { setStatus(e.message || 'Could not reach the trace service.', true); })
-      .then(function () { progress(false); go.disabled = false; });
+      .then(function () { progress(false); go.disabled = false; prepare(); });
   }
   f.addEventListener('submit', function (e) { e.preventDefault(); start(host.value); });
   document.addEventListener('keydown', function (e) {
@@ -438,7 +465,7 @@
     if (i.city || i.asn) document.querySelectorAll('[data-src]').forEach(function (el) { el.textContent = [i.city, i.asn].filter(Boolean).join(' · '); });
   }).catch(function () {});
   var q = new URLSearchParams(location.search).get('host');
-  if (q) start(q); else host.focus();
+  if (q) start(q); else { host.focus(); prepare(); }
 })();
 </script>
 </body>
