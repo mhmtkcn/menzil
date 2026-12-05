@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menzil · visual traceroute</title>
+<meta name="description" content="Menzil runs a traceroute from this server and shows every hop on a map, placed by router names, internet exchange records, RIPE IPmap measurements and the speed of light.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script>try{var t=localStorage.getItem('mtr-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+<style>
+  :root {
+    --bg:#f4f7fb; --bg2:#eaf0f7; --panel:#ffffff; --panel2:#f6f9fc; --ink:#0f1b2b; --muted:#5c6b7e; --dim:#8a97a8; --line:#dfe6ee;
+    --accent:#2563eb; --accent2:#06b6d4; --accent-soft:rgba(37,99,235,.10); --ok:#16a34a; --warn:#dc2626; --amber:#b45309;
+    --shadow:0 1px 2px rgba(15,27,43,.05), 0 8px 24px -12px rgba(15,27,43,.18);
+    --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#6b7b91; --line:#1e2d45;
+    --accent:#4f8cff; --accent2:#22d3ee; --accent-soft:rgba(79,140,255,.14); --ok:#22c55e; --warn:#f87171; --amber:#fbbf24;
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#6b7b91; --line:#1e2d45;
+    --accent:#4f8cff; --accent2:#22d3ee; --accent-soft:rgba(79,140,255,.14); --ok:#22c55e; --warn:#f87171; --amber:#fbbf24;
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
+  } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 15px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background:
+    radial-gradient(900px 420px at 12% -10%, var(--accent-soft), transparent 70%),
+    radial-gradient(700px 360px at 95% 0%, rgba(6,182,212,.08), transparent 70%), var(--bg); min-height: 100vh; }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  code, .mono { font-family: var(--mono); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+  /* top bar */
+  .bar { display: flex; align-items: center; gap: 12px; padding: 16px 0; }
+  .brand { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  .brand a { color: var(--muted); } .brand b { color: var(--accent); font-weight: 600; }
+  .spacer { flex: 1; }
+  .iconbtn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 500 13px inherit; font-family: inherit; cursor: pointer; }
+  .iconbtn:hover { border-color: var(--accent); }
+  .iconbtn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* hero + search */
+  .hero { padding: 18px 0 8px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 4px 10px; border-radius: 999px; }
+  .eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.2); }
+  h1 { font-size: clamp(30px, 4.6vw, 46px); line-height: 1.08; letter-spacing: -1.2px; margin: 14px 0 8px; font-weight: 750; }
+  h1 span { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--muted); max-width: 70ch; margin: 0 0 22px; font-size: 16px; }
+  .search { display: flex; gap: 8px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+  .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
+  .search svg { width: 20px; height: 20px; margin: 12px 2px 0 8px; stroke: var(--dim); fill: none; stroke-width: 2; flex: none; }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 500 18px var(--mono); padding: 10px 4px; }
+  .search input::placeholder { color: var(--dim); font-weight: 400; }
+  .go { border: 0; border-radius: 11px; padding: 0 22px; font: 650 15px inherit; font-family: inherit; color: #fff; cursor: pointer; background: linear-gradient(135deg, var(--accent), #3b82f6 60%, var(--accent2)); box-shadow: 0 8px 20px -8px var(--accent); display: inline-flex; align-items: center; gap: 8px; }
+  .go:disabled { opacity: .65; cursor: progress; }
+  .go kbd { font: 11px var(--mono); opacity: .8; border: 1px solid rgba(255,255,255,.4); border-radius: 5px; padding: 1px 5px; }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 2px 0; font-size: 13px; color: var(--dim); }
+  .chip { font: 13px var(--mono); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip.recent::before { content: "↻ "; color: var(--dim); }
+
+  /* status + progress */
+  .status { margin: 18px 0 0; min-height: 24px; color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 10px; }
+  .status.err { color: var(--warn); }
+  .prog { height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; visibility: hidden; }
+  .prog.on { visibility: visible; } .prog i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s linear; }
+
+  /* results */
+  .results { display: grid; gap: 16px; margin: 16px 0 40px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .summary { display: grid; grid-template-columns: repeat(5, 1fr); overflow: hidden; }
+  .summary > div { padding: 14px 18px; border-left: 1px solid var(--line); min-width: 0; }
+  .summary > div:first-child { border-left: 0; }
+  .summary .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+  .summary .v { font-size: 22px; font-weight: 700; letter-spacing: -.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .summary .v small { font-size: 13px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+  .summary .target .v { font-family: var(--mono); font-size: 17px; padding-top: 4px; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .toolbar .label { font-size: 13px; color: var(--dim); margin-right: 2px; }
+  .iconbtn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .iconbtn.done { border-color: var(--ok); color: var(--ok); }
+
+  .mapcard { position: relative; overflow: hidden; }
+  #map { height: 520px; background: var(--bg2); }
+  .maplegend { position: absolute; z-index: 500; left: 12px; bottom: 12px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; color: var(--muted); }
+  .maplegend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  .pin { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: var(--accent); color: #fff; font: 700 12px system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap; width: max-content; transform: translate(-50%, -50%); }
+  .pin.src { background: var(--ok); } .pin.dst { background: var(--warn); }
+  .pin.weak { background: var(--panel); color: var(--accent); border: 2px dashed var(--accent); }
+  .tiles-light { filter: saturate(.35) brightness(1.04) contrast(.92); }
+  .tiles-dark { filter: invert(1) hue-rotate(185deg) saturate(.45) brightness(.78) contrast(.95); }
+  .route { stroke-dasharray: 2 10; stroke-linecap: round; animation: flow 1.2s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -24; } }
+  @media (prefers-reduced-motion: reduce) { .route { animation: none; } }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+  .leaflet-popup-content { margin: 12px 14px; font: 13px/1.5 inherit; font-family: inherit; }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--dim); }
+  .leaflet-control-attribution { background: color-mix(in srgb, var(--panel) 80%, transparent) !important; color: var(--dim) !important; }
+  .leaflet-control-zoom a { background: var(--panel) !important; color: var(--ink) !important; border-color: var(--line) !important; }
+
+  /* hop list */
+  .hops { overflow: hidden; }
+  .hops-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .hops-head h2 { font-size: 16px; margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: middle; }
+  thead th { border-top: 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; background: var(--panel2); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr:hover { background: var(--panel2); }
+  tbody tr.clickable { cursor: pointer; }
+  .hopnum { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; }
+  .hopnum.src { background: rgba(22,163,74,.14); color: var(--ok); } .hopnum.none { background: var(--panel2); color: var(--dim); } .hopnum.dst { background: rgba(220,38,38,.12); color: var(--warn); }
+  .ip { font: 13px var(--mono); display: inline-flex; align-items: center; gap: 4px; }
+  .cp { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 2px 4px; border-radius: 5px; font-size: 12px; opacity: 0; transition: opacity .15s; }
+  tr:hover .cp, .cp:focus { opacity: 1; } .cp:hover { color: var(--accent); background: var(--accent-soft); }
+  .name { color: var(--muted); font: 12px var(--mono); word-break: break-all; }
+  .loc { font-weight: 500; }
+  .why { color: var(--dim); font-size: 12px; margin-top: 2px; }
+  .loss-bad { color: var(--warn); font-weight: 700; } .dim { color: var(--dim); }
+  .lat { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+  .lat b { font-weight: 600; min-width: 46px; text-align: right; }
+  .latbar { width: 90px; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; flex: none; }
+  .latbar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+  .m { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+  .m-exchange, .m-router, .m-measured, .m-server { background: rgba(22,163,74,.13); color: var(--ok); }
+  .m-estimated { background: rgba(217,119,6,.14); color: var(--amber); }
+  .m-registered { background: var(--panel2); color: var(--muted); }
+
+  /* text report */
+  details.report summary { cursor: pointer; padding: 14px 18px; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 10px; }
+  details.report summary::-webkit-details-marker { display: none; }
+  details.report summary::before { content: "▸"; color: var(--dim); transition: transform .15s; }
+  details.report[open] summary::before { transform: rotate(90deg); }
+  details.report summary .hint { font-weight: 400; color: var(--dim); font-size: 13px; }
+  pre#txt { margin: 0; padding: 16px 18px; border-top: 1px solid var(--line); background: var(--panel2); font: 12.5px/1.6 var(--mono); overflow-x: auto; white-space: pre; border-radius: 0 0 18px 18px; }
+
+  .how { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .how div { padding: 12px 14px; font-size: 13px; color: var(--muted); }
+  .how b { display: block; margin-bottom: 2px; }
+  .note { color: var(--dim); font-size: 13px; margin: 0; }
+  footer { color: var(--dim); font-size: 13px; padding: 10px 0 30px; }
+
+  .empty { display: grid; place-items: center; text-align: center; padding: 40px 20px; color: var(--muted); }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px; transition: all .2s; z-index: 2000; pointer-events: none; }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 900px) { .summary { grid-template-columns: 1fr 1fr; } .summary > div:nth-child(odd) { border-left: 0; } .summary > div:nth-child(n+3) { border-top: 1px solid var(--line); } .summary .target { grid-column: 1 / -1; border-left: 0; } .how { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 640px) { #map { height: 360px; } .hide-sm { display: none; } .latbar { display: none; } .go kbd { display: none; } .search input { font-size: 16px; } .cp { opacity: 1; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="brand"><a href="./"><b>Menzil</b></a> · visual traceroute</div>
+    <div class="spacer"></div>
+    <a class="iconbtn" href="https://github.com/mhmtkcn/menzil" rel="noopener"><svg viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg><span>Source</span></a>
+    <button class="iconbtn" id="theme" type="button" aria-label="Switch light or dark mode"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Theme</span></button>
+  </div>
+
+  <section class="hero">
+    <span class="eyebrow"><i></i>Live from <span data-src>this server</span></span>
+    <h1>See where your packets <span>actually go</span>.</h1>
+    <p class="sub">Type a hostname or IP. We run <code>mtr</code> from <span data-src-city>this server</span> and put every hop on the map, located by router names, internet exchange records, RIPE IPmap measurements and the speed of light.</p>
+    <form class="search" id="f" autocomplete="off">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="host" name="host" placeholder="example.com or 1.1.1.1" aria-label="Hostname or IP address" maxlength="253" required spellcheck="false" autocapitalize="off" autocorrect="off">
+      <button class="go" id="go" type="submit">Trace <kbd>↵</kbd></button>
+    </form>
+    <div class="chips" id="chips"><span>Try:</span></div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <div class="prog" id="prog" aria-hidden="true"><i></i></div>
+  </section>
+
+  <div class="results" id="results" hidden>
+    <div class="card summary" id="summary"></div>
+
+    <div class="toolbar">
+      <span class="label">Share:</span>
+      <button class="iconbtn primary" type="button" data-act="text"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span>Copy as text</span></button>
+      <button class="iconbtn" type="button" data-act="md"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Copy as Markdown</span></button>
+      <button class="iconbtn" type="button" data-act="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span>Copy link</span></button>
+      <button class="iconbtn" type="button" data-act="json"><svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span>Copy JSON</span></button>
+      <button class="iconbtn" type="button" data-act="download"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span>Download .txt</span></button>
+      <div class="spacer"></div>
+      <button class="iconbtn" type="button" data-act="again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Run again</span></button>
+    </div>
+
+    <div class="card mapcard">
+      <div id="map"></div>
+      <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span data-src-city>Start</span></span><span><i class="dot" style="background:var(--accent)"></i>hop</span><span><i class="dot" style="background:var(--warn)"></i>destination</span><span><i class="dot" style="border:2px dashed var(--accent)"></i>best guess</span></div>
+    </div>
+
+    <div class="card hops">
+      <div class="hops-head"><h2>Hops</h2><span class="note">Click a row to find it on the map · hover an address to copy it</span></div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>#</th><th>Address</th><th>Location</th><th class="hide-sm">Network</th><th class="num">Loss</th><th class="num">Avg latency</th><th class="num hide-sm">Best / worst</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <details class="card report" id="report">
+      <summary>Plain-text report <span class="hint">ready to paste into a ticket, chat or email</span></summary>
+      <pre id="txt"></pre>
+    </details>
+  </div>
+
+  <section class="how" aria-label="How each location was found">
+    <div class="card"><b><span class="m m-exchange" style="margin:0">exchange</span></b>Address belongs to an internet exchange in <a href="https://www.peeringdb.com/">PeeringDB</a>.</div>
+    <div class="card"><b><span class="m m-router" style="margin:0">router name</span></b>City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</div>
+    <div class="card"><b><span class="m m-measured" style="margin:0">measured</span></b>Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</div>
+    <div class="card"><b><span class="m m-estimated" style="margin:0">estimated</span></b>Answers as fast as an earlier hop, so it sits beside it.</div>
+    <div class="card"><b><span class="m m-registered" style="margin:0">registered</span></b>Only the IP registration (<a href="https://ip-api.com/">ip-api.com</a>) is known. Least reliable.</div>
+  </section>
+  <footer>Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Up to 6 traces per minute. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var root = document.documentElement;
+  var f = $('f'), host = $('host'), go = $('go'), statusEl = $('status'), prog = $('prog'), results = $('results');
+  var last = null, map = null, tiles = null, layer = null, markersByHop = {};
+
+  /* ---------- helpers ---------- */
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function ms(v) { return v == null ? '' : (v < 10 ? v.toFixed(2) : v.toFixed(1)); }
+  function isDark() { return (root.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark'; }
+  var METHOD = { exchange: 'exchange', 'router name': 'router name', measured: 'measured', estimated: 'estimated', registered: 'registered', server: 'start' };
+  function methodTag(g) { if (!g || !g.method) return ''; return '<span class="m m-' + g.method.split(' ')[0] + '" title="' + esc(g.detail || '') + '">' + esc(METHOD[g.method] || g.method) + '</span>'; }
+  function weak(g) { return g && (g.method === 'estimated' || g.method === 'registered'); }
+  function setStatus(t, err) { statusEl.textContent = t; statusEl.className = 'status' + (err ? ' err' : ''); }
+  function toast(t) { var el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 1600); }
+  function shareUrl(t) { return location.origin + location.pathname + '?host=' + encodeURIComponent(t); }
+  var SRC = { label: '', asn: '' };
+  function km(a, b) { var r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r; var h = Math.pow(Math.sin(dLa / 2), 2) + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.pow(Math.sin(dLo / 2), 2); return 12742 * Math.asin(Math.sqrt(h)); }
+  function copy(text, label) {
+    function ok() { toast(label || 'Copied'); }
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(ok, fallback); } else { fallback(); }
+    function fallback() { var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (e) { toast('Copy failed: select the text instead'); } ta.remove(); }
+  }
+
+  /* ---------- theme ---------- */
+  function setTiles() {
+    if (!map) return;
+    if (tiles) map.removeLayer(tiles);
+    tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 12, className: isDark() ? 'tiles-dark' : 'tiles-light', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+  }
+  $('theme').addEventListener('click', function () {
+    var next = isDark() ? 'light' : 'dark';
+    root.setAttribute('data-theme', next); try { localStorage.setItem('mtr-theme', next); } catch (e) {}
+    setTiles(); if (last) drawMap(last);
+  });
+
+  /* ---------- example + recent chips ---------- */
+  var EXAMPLES = ['google.com', '1.1.1.1', 'bbc.co.uk', 'edgeuno.com', 'uol.com.br'];
+  function recent() { try { return JSON.parse(localStorage.getItem('mtr-recent') || '[]'); } catch (e) { return []; } }
+  function remember(t) { var r = recent().filter(function (x) { return x !== t; }); r.unshift(t); try { localStorage.setItem('mtr-recent', JSON.stringify(r.slice(0, 5))); } catch (e) {} drawChips(); }
+  function drawChips() {
+    var c = $('chips'), r = recent();
+    c.innerHTML = '<span>' + (r.length ? 'Recent:' : 'Try:') + '</span>';
+    (r.length ? r : EXAMPLES).forEach(function (t) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (r.length ? ' recent' : ''); b.textContent = t;
+      b.addEventListener('click', function () { host.value = t; start(t); }); c.appendChild(b);
+    });
+    if (r.length) EXAMPLES.filter(function (t) { return r.indexOf(t) < 0; }).slice(0, 3).forEach(function (t) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = t;
+      b.addEventListener('click', function () { host.value = t; start(t); }); c.appendChild(b);
+    });
+  }
+  drawChips();
+
+  /* ---------- text / markdown report ---------- */
+  function rows(d) {
+    return d.hops.map(function (h) {
+      return { hop: String(h.hop), ip: h.ip || '???', name: h.name || '', loss: h.loss != null ? h.loss.toFixed(0) + '%' : '', avg: ms(h.avg), best: ms(h.best), worst: ms(h.worst),
+        asn: h.asn || '', loc: h.geo ? h.geo.label + ' (' + (METHOD[h.geo.method] || h.geo.method) + ')' : (h.ip ? (h.public === false ? 'private address' : 'unknown') : 'no reply') };
+    });
+  }
+  function textReport(d) {
+    var R = rows(d), cols = [['hop', 'Hop', 1], ['ip', 'Address', 0], ['name', 'Host', 0], ['loss', 'Loss', 1], ['avg', 'Avg', 1], ['best', 'Best', 1], ['worst', 'Worst', 1], ['asn', 'ASN', 0], ['loc', 'Location', 0]];
+    var w = cols.map(function (c) { return Math.max(c[1].length, Math.max.apply(null, R.map(function (r) { return r[c[0]].length; }).concat([0]))); });
+    function line(get) { return cols.map(function (c, i) { var v = get(c); return c[2] ? (' '.repeat(w[i]) + v).slice(-w[i]) : (v + ' '.repeat(w[i])).slice(0, w[i]); }).join('  ').replace(/\s+$/, ''); }
+    var src = d.source.geo ? d.source.geo.label : location.host;
+    return ['Menzil traceroute to ' + d.target + (d.target !== d.ip ? ' (' + d.ip + ')' : ''),
+      'From ' + (d.source.ip || location.host) + ', ' + src + ' · ' + d.when + ' · ' + d.cycles + ' probes per hop · times in ms',
+      shareUrl(d.target), '',
+      line(function (c) { return c[1]; })].concat(R.map(function (r) { return line(function (c) { return r[c[0]]; }); })).join('\n');
+  }
+  function mdReport(d) {
+    var R = rows(d);
+    return ['**Traceroute to `' + d.target + '`**' + (d.target !== d.ip ? ' (`' + d.ip + '`)' : '') + ' from ' + (d.source.geo ? d.source.geo.label : location.host) + (SRC.asn ? ', ' + SRC.asn : '') + ' · ' + d.when + ' · [open map](' + shareUrl(d.target) + ')', '',
+      '| # | Address | Host | Loss | Avg ms | Best / worst | ASN | Location |', '|--:|---|---|--:|--:|--:|---|---|']
+      .concat(R.map(function (r) { return '| ' + [r.hop, '`' + r.ip + '`', r.name ? '`' + r.name + '`' : '', r.loss, r.avg, r.best ? r.best + ' / ' + r.worst : '', r.asn, r.loc].join(' | ') + ' |'; })).join('\n');
+  }
+
+  /* ---------- toolbar ---------- */
+  document.querySelector('.toolbar').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-act]'); if (!b || !last) return;
+    var a = b.getAttribute('data-act');
+    if (a === 'text') copy(textReport(last), 'Report copied as text');
+    else if (a === 'md') copy(mdReport(last), 'Report copied as Markdown');
+    else if (a === 'link') copy(shareUrl(last.target), 'Link copied');
+    else if (a === 'json') copy(JSON.stringify(last, null, 2), 'JSON copied');
+    else if (a === 'again') start(last.target);
+    else if (a === 'download') {
+      var blob = new Blob([textReport(last) + '\n'], { type: 'text/plain' }), u = URL.createObjectURL(blob), link = document.createElement('a');
+      link.href = u; link.download = 'traceroute-' + last.target.replace(/[^a-z0-9.-]/gi, '_') + '.txt'; document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(function () { URL.revokeObjectURL(u); }, 1000);
+    }
+  });
+
+  /* ---------- map ---------- */
+  function ensureMap() {
+    if (map) return;
+    map = L.map('map', { worldCopyJump: true, zoomControl: true, attributionControl: true }).setView([15, -60], 2);
+    setTiles(); layer = L.layerGroup().addTo(map);
+  }
+  function arc(a, b) {   // gentle curve between two points, so overlapping legs stay readable
+    var pts = [], dx = b[1] - a[1], dy = b[0] - a[0], d = Math.sqrt(dx * dx + dy * dy), bend = Math.min(d * 0.18, 12);
+    var cx = (a[1] + b[1]) / 2 - dy / (d || 1) * bend, cy = (a[0] + b[0]) / 2 + dx / (d || 1) * bend;
+    for (var t = 0; t <= 1.0001; t += 0.05) pts.push([(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * cy + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * cx + t * t * b[1]]);
+    return pts;
+  }
+  function drawMap(d) {
+    ensureMap(); layer.clearLayers(); markersByHop = {};
+    var css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim(), accent2 = css.getPropertyValue('--accent2').trim();
+    var nodes = [{ hop: 0, ip: d.source.ip, geo: d.source.geo, src: true }].concat(d.hops), lastHop = d.hops.length ? d.hops[d.hops.length - 1].hop : -1;
+    var pts = [], groups = {}, prevLon = null;
+    nodes.forEach(function (n) {
+      var g = n.geo; if (!g || g.lat == null) return;
+      var lon = g.lon;   // unwrap longitude so a leg like Los Angeles -> Tokyo crosses the Pacific, not the Atlantic
+      if (prevLon != null) { while (lon - prevLon > 180) lon -= 360; while (lon - prevLon < -180) lon += 360; }
+      prevLon = lon;
+      var key = g.lat.toFixed(2) + ',' + lon.toFixed(2);
+      (groups[key] = groups[key] || { lat: g.lat, lon: lon, geo: g, items: [] }).items.push(n);
+      var p = pts[pts.length - 1]; if (!p || p[0] !== g.lat || p[1] !== lon) pts.push([g.lat, lon]);
+    });
+    for (var i = 1; i < pts.length; i++) {
+      var seg = arc(pts[i - 1], pts[i]);
+      L.polyline(seg, { color: accent2, weight: 7, opacity: .18 }).addTo(layer);
+      L.polyline(seg, { color: accent, weight: 3, opacity: .95, className: 'route' }).addTo(layer);
+    }
+    Object.keys(groups).forEach(function (k) {
+      var gr = groups[k], labels = gr.items.map(function (n) { return n.src ? 'S' : n.hop; });
+      var isSrc = gr.items.some(function (n) { return n.src; }), isDst = gr.items.some(function (n) { return n.hop === lastHop; });
+      var cls = 'pin' + (isSrc ? ' src' : isDst ? ' dst' : gr.items.every(function (n) { return weak(n.geo); }) ? ' weak' : '');
+      var icon = L.divIcon({ className: '', html: '<div class="' + cls + '">' + esc(labels.join(' · ')) + '</div>', iconSize: [0, 0] });
+      var html = '<b>' + esc(gr.geo.label) + '</b><br>' + gr.items.map(function (n) {
+        return (n.src ? 'Start' : 'Hop ' + n.hop) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '');
+      }).join('<br>');
+      var m = L.marker([gr.lat, gr.lon], { icon: icon, riseOnHover: true }).bindPopup(html, { maxWidth: 360 }).addTo(layer);
+      gr.items.forEach(function (n) { markersByHop[n.src ? 0 : n.hop] = m; });
+    });
+    setTimeout(function () { map.invalidateSize(); if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 6 }); else if (pts.length) map.setView(pts[0], 5); }, 30);
+    return pts;
+  }
+
+  /* ---------- summary + table ---------- */
+  function render(d) {
+    d.hops.forEach(function (h) { if (!h.ip) { h.avg = h.best = h.worst = null; } });
+    last = d; results.hidden = false;
+    var pts = drawMap(d), dist = 0; for (var i = 1; i < pts.length; i++) dist += km(pts[i - 1], pts[i]);
+    var lastH = d.hops[d.hops.length - 1] || {}, answered = d.hops.filter(function (h) { return h.ip; }), lastA = answered[answered.length - 1] || {}, countries = {}, nets = {};
+    d.hops.forEach(function (h) { if (h.geo && h.geo.countryCode) countries[h.geo.countryCode] = 1; if (h.asn) nets[h.asn] = 1; });
+    var reached = lastH.ip === d.ip;
+    $('summary').innerHTML =
+      '<div class="target"><div class="k">Target</div><div class="v" title="' + esc(d.target) + '">' + esc(d.target) + (d.target !== d.ip ? ' <small>' + esc(d.ip) + '</small>' : '') + '</div></div>' +
+      '<div><div class="k">Latency</div><div class="v">' + (lastA.avg != null ? ms(lastA.avg) + ' <small>ms</small>' : '—') + '</div></div>' +
+      '<div><div class="k">Hops</div><div class="v">' + d.hops.length + ' <small>' + (reached ? 'reached' : 'not reached') + '</small></div></div>' +
+      '<div><div class="k">Distance</div><div class="v">' + (dist ? Math.round(dist).toLocaleString() + ' <small>km</small>' : '—') + '</div></div>' +
+      '<div><div class="k">Countries · networks</div><div class="v">' + Object.keys(countries).length + ' <small>·</small> ' + Object.keys(nets).length + '</div></div>';
+
+    var maxAvg = Math.max.apply(null, d.hops.map(function (h) { return h.avg || 0; }).concat([1]));
+    var tb = $('tbody'); tb.innerHTML = '';
+    [{ hop: 0, ip: d.source.ip, geo: d.source.geo, as: d.source.geo && d.source.geo.as, src: true }].concat(d.hops).forEach(function (n) {
+      var tr = document.createElement('tr'), noReply = !n.ip, isDst = !n.src && n.hop === lastH.hop;
+      var num = '<span class="hopnum' + (n.src ? ' src' : noReply ? ' none' : isDst ? ' dst' : '') + '">' + (n.src ? 'S' : n.hop) + '</span>';
+      var addr = noReply ? '<span class="dim">no reply</span>' : '<span class="ip">' + esc(n.ip) + '<button class="cp" type="button" data-copy="' + esc(n.ip) + '" title="Copy address" aria-label="Copy ' + esc(n.ip) + '">⧉</button></span>' + (n.name ? '<div class="name">' + esc(n.name) + '</div>' : '');
+      var loc = n.geo ? '<span class="loc">' + esc(n.geo.label) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">private address</span>' : '<span class="dim">—</span>');
+      if (n.note) loc += '<div class="why">' + esc(n.note) + '</div>';
+      var lat = n.src || n.avg == null ? '' : '<div class="lat"><span class="latbar"><i style="width:' + Math.max(3, Math.round(n.avg / maxAvg * 100)) + '%"></i></span><b>' + ms(n.avg) + '</b></div>';
+      tr.innerHTML = '<td>' + num + '</td><td>' + addr + '</td><td>' + loc + '</td><td class="hide-sm dim">' + esc(n.as || n.asn || '') + '</td>' +
+        '<td class="num' + (n.loss > 0 ? ' loss-bad' : '') + '">' + (n.src || n.loss == null ? '' : n.loss.toFixed(0) + '%') + '</td>' +
+        '<td class="num">' + lat + '</td><td class="num hide-sm dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
+      var mk = markersByHop[n.src ? 0 : n.hop];
+      if (mk) { tr.className = 'clickable'; tr.addEventListener('click', function (e) { if (e.target.closest('.cp')) return; map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }); }
+      tb.appendChild(tr);
+    });
+    $('txt').textContent = textReport(d);
+  }
+  $('tbody').addEventListener('click', function (e) { var b = e.target.closest('.cp'); if (b) { e.stopPropagation(); copy(b.getAttribute('data-copy'), 'Copied ' + b.getAttribute('data-copy')); } });
+
+  /* ---------- run ---------- */
+  var timer = null;
+  function progress(on) {
+    clearInterval(timer); var bar = prog.querySelector('i');
+    if (!on) { bar.style.width = '100%'; setTimeout(function () { prog.classList.remove('on'); bar.style.width = '0'; }, 300); return; }
+    prog.classList.add('on'); var t0 = Date.now();
+    timer = setInterval(function () { var s = (Date.now() - t0) / 1000; bar.style.width = Math.min(95, s / 12 * 100) + '%';
+      statusEl.textContent = s < 7 ? 'Sending probes to ' + current + '…' : s < 11 ? 'Locating each hop…' : 'Almost there…'; }, 250);
+  }
+  var current = '';
+  function start(t) {
+    t = (t || '').trim(); if (!t || go.disabled) return;
+    current = t; host.value = t; history.replaceState(null, '', '?host=' + encodeURIComponent(t));
+    go.disabled = true; setStatus('Sending probes to ' + t + '…'); progress(true);
+    fetch('api?host=' + encodeURIComponent(t))
+      .then(function (r) { return r.json().catch(function () { return { error: 'Unexpected response from the server.' }; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok) throw new Error(x.j.error || 'Something went wrong.');
+        var d = x.j; d.when = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+        setStatus('Done: ' + d.hops.length + ' hops to ' + d.target + '. Copy the report, share the link, or trace another host.');
+        render(d); remember(d.target);
+        $('summary').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      })
+      .catch(function (e) { setStatus(e.message || 'Could not reach the trace service.', true); })
+      .then(function () { progress(false); go.disabled = false; });
+  }
+  f.addEventListener('submit', function (e) { e.preventDefault(); start(host.value); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement !== host && !/input|textarea/i.test(document.activeElement.tagName)) { e.preventDefault(); host.focus(); host.select(); }
+  });
+  fetch('api/info').then(function (r) { return r.json(); }).then(function (i) {
+    SRC.asn = i.asn || ''; SRC.label = i.label || '';
+    if (i.city) document.querySelectorAll('[data-src-city]').forEach(function (el) { el.textContent = i.city; });
+    if (i.city || i.asn) document.querySelectorAll('[data-src]').forEach(function (el) { el.textContent = [i.city, i.asn].filter(Boolean).join(' · '); });
+  }).catch(function () {});
+  var q = new URLSearchParams(location.search).get('host');
+  if (q) start(q); else host.focus();
+})();
+</script>
+</body>
+</html>

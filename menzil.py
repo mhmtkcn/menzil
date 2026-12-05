@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Menzil: a visual traceroute.
+
+Runs mtr from this server to a public host and returns every hop with the most
+trustworthy location it can find for it. The web page in web/ draws the result
+on a map.
+
+    GET <prefix>/api?host=<hostname or IP>   trace a host, JSON
+    GET <prefix>/api/info                     where this server is, JSON
+
+It listens on 127.0.0.1 by default; put nginx (or another proxy) in front.
+"""
+import ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cities import CITIES, CODES  # noqa: E402
+
+LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
+CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
+MAX_CONCURRENT = int(os.environ.get("MENZIL_MAX_TRACES", "3"))  # mtr runs at once, server-wide
+RATE = (int(os.environ.get("MENZIL_RATE", "6")), 60)    # traces per client address per minute
+GEO_TTL = 24 * 3600
+KM_PER_MS_RTT = 100      # light in fiber covers ~200 km per ms one way, so ~100 km per ms of round trip
+SLACK_KM = 50
+HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\.?$")
+HOP_RE = re.compile(r"^(?P<name>.+?) \((?P<ip>[0-9a-fA-F:.]+)\)$")
+UA = "menzil (+https://github.com/mhmtkcn/menzil)"
+CONFIDENT = ("exchange", "router name", "measured")
+
+slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+hits, hits_lock = {}, threading.Lock()
+geo_cache, geo_lock = {}, threading.Lock()
+ipmap_cache, ipmap_lock = {}, threading.Lock()
+ix_nets = []             # [(ip_network, exchange name, city, country)] from PeeringDB
+pool = ThreadPoolExecutor(8)
+
+
+# ---------------------------------------------------------------- input and limits
+def rate_ok(client):
+    now = time.time()
+    with hits_lock:
+        q = [t for t in hits.get(client, []) if now - t < RATE[1]]
+        if len(q) >= RATE[0]:
+            hits[client] = q
+            return False
+        q.append(now)
+        hits[client] = q
+        if len(hits) > 10000:  # keep the table bounded
+            for k in [k for k, v in hits.items() if not v or now - v[-1] > RATE[1]]:
+                hits.pop(k, None)
+        return True
+
+
+def resolve(target):
+    """Return (ip, mtr family flag) for a public target, or raise ValueError."""
+    target = target.strip()
+    try:
+        ip = ipaddress.ip_address(target.strip("[]"))
+    except ValueError:
+        if not HOSTNAME_RE.match(target):
+            raise ValueError("Enter a valid hostname or IP address.")
+        try:
+            infos = socket.getaddrinfo(target, None, type=socket.SOCK_DGRAM)
+        except socket.gaierror:
+            raise ValueError("That hostname does not resolve.")
+        addrs = sorted((ipaddress.ip_address(i[4][0]) for i in infos), key=lambda a: a.version)  # prefer IPv4
+        ip = addrs[0]
+    if not ip.is_global:
+        raise ValueError("Only public internet addresses can be traced.")
+    return str(ip), ("-4" if ip.version == 4 else "-6")
+
+
+# ---------------------------------------------------------------- location sources
+def fetch_json(url, timeout=8, data=None):
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def geolocate(ips):
+    """Registered locations from ip-api.com (batch, cached for a day)."""
+    now = time.time()
+    out, need = {}, []
+    with geo_lock:
+        for ip in ips:
+            c = geo_cache.get(ip)
+            if c and now - c[0] < GEO_TTL:
+                out[ip] = c[1]
+            else:
+                need.append(ip)
+    if need:
+        try:
+            for g in fetch_json("http://ip-api.com/batch?fields=status,query,country,countryCode,regionName,city,lat,lon,as,org",
+                                data=json.dumps(need[:100]).encode()):
+                if g.get("status") == "success":
+                    loc = {k: g.get(k) for k in ("country", "countryCode", "regionName", "city", "lat", "lon", "as", "org")}
+                    out[g["query"]] = loc
+                    with geo_lock:
+                        geo_cache[g["query"]] = (now, loc)
+        except Exception:
+            pass  # the map still works without registered locations
+    return out
+
+
+def load_peeringdb():
+    """Refresh internet exchange prefixes from PeeringDB once a day."""
+    global ix_nets
+    while True:
+        try:
+            base = "https://www.peeringdb.com/api/"
+            ixs = {x["id"]: x for x in fetch_json(base + "ix?fields=id,name,city,country", 60)["data"]}
+            lans = {x["id"]: x["ix_id"] for x in fetch_json(base + "ixlan?fields=id,ix_id", 60)["data"]}
+            nets = []
+            for p in fetch_json(base + "ixpfx?fields=prefix,ixlan_id", 60)["data"]:
+                ix = ixs.get(lans.get(p["ixlan_id"]))
+                if ix:
+                    try:
+                        nets.append((ipaddress.ip_network(p["prefix"]), ix["name"], ix["city"], ix["country"]))
+                    except ValueError:
+                        pass
+            if nets:
+                ix_nets = nets
+            time.sleep(24 * 3600)
+        except Exception:
+            time.sleep(600)
+
+
+def norm(city):
+    city = unicodedata.normalize("NFKD", city or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z]", "", city)
+
+
+def city_candidate(key, method, detail):
+    c = CITIES.get(key)
+    if not c:
+        return None
+    return {"label": f"{c[0]}, {c[1]}", "countryCode": c[1], "lat": c[2], "lon": c[3], "method": method, "detail": detail}
+
+
+def from_exchange(ip):
+    a = ipaddress.ip_address(ip)
+    for net, name, city, cc in ix_nets:
+        if a.version == net.version and a in net:
+            key = norm(city)
+            if key == "sanjose" and cc == "CR":
+                key = "sanjosecr"
+            c = city_candidate(key, "exchange", name)
+            return c if c and c["countryCode"] == cc else None
+    return None
+
+
+def from_router_name(name):
+    """City from codes operators put in router names: mia1, baq1, dfw01, londen12, sao-paulo."""
+    if not name:
+        return None
+    for label in name.lower().split(".")[:-2]:          # ignore the operator's own domain
+        parts = [re.sub(r"\d+$", "", t) for t in re.split(r"[-_]", label)]
+        joined = ["".join(parts[i:j]) for i in range(len(parts)) for j in range(i + 2, min(len(parts), i + 3) + 1)]
+        for tok in joined + parts:                       # multi-word names first ("sao-paulo")
+            tok = re.sub(r"\d+", "", tok)
+            if len(tok) >= 3 and tok in CODES:
+                return city_candidate(CODES[tok], "router name", tok)
+    return None
+
+
+def from_ipmap(ip):
+    """Latency-based location from RIPE IPmap (cached for a day)."""
+    now = time.time()
+    with ipmap_lock:
+        c = ipmap_cache.get(ip)
+        if c and now - c[0] < GEO_TTL:
+            return c[1]
+    loc = None
+    try:
+        d = fetch_json(f"https://ipmap-api.ripe.net/v1/locate/{ip}/best", 6).get("location")
+        if d and d.get("latitude") is not None:
+            label = ", ".join(dict.fromkeys(x for x in (d.get("cityNameAscii") or d.get("cityName"), d.get("stateName"), d.get("countryCodeAlpha2")) if x))
+            loc = {"label": label, "countryCode": d.get("countryCodeAlpha2"), "lat": d["latitude"],
+                   "lon": d["longitude"], "method": "measured", "detail": "RIPE IPmap"}
+    except Exception:
+        return None                                      # don't cache failures
+    with ipmap_lock:
+        ipmap_cache[ip] = (now, loc)
+    return loc
+
+
+def registered_candidate(reg):
+    if not reg or reg.get("lat") is None:
+        return None
+    label = ", ".join(dict.fromkeys(x for x in (reg.get("city"), reg.get("regionName"), reg.get("countryCode")) if x))
+    return {"label": label, "countryCode": reg.get("countryCode"), "lat": reg["lat"], "lon": reg["lon"],
+            "method": "registered", "detail": "ip-api.com"}
+
+
+def describe(cand):
+    return {"registered": "Registered in ", "measured": "RIPE IPmap says ", "router name": "Its name points to ",
+            "exchange": "PeeringDB lists it in "}.get(cand["method"], "") + cand["label"]
+
+
+# ---------------------------------------------------------------- placement
+def km(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(h))
+
+
+def fits(cand, src, rtt):
+    """True if a reply in `rtt` ms could physically come from `cand` (speed of light in fiber)."""
+    if not cand or src is None or rtt is None:
+        return bool(cand)
+    return km(src, (cand["lat"], cand["lon"])) <= rtt * KM_PER_MS_RTT + SLACK_KM
+
+
+def locate(hop, src, registered, ipmap):
+    """The most trustworthy location that is physically possible for one hop: (geo, note)."""
+    rtt = hop.get("best")
+    rejected = []
+    for cand in (from_exchange(hop["ip"]), from_router_name(hop["name"]), ipmap, registered_candidate(registered)):
+        if cand:
+            if fits(cand, src, rtt):
+                return cand, None
+            rejected.append(cand)
+    if rejected:
+        return None, f"{describe(rejected[-1])}, but a {rtt:g} ms reply can't come from that far away"
+    return None, None
+
+
+def place_hops(hops, src_pt, registered, ipmaps):
+    """Locate every public hop, then pull weakly placed hops next to an earlier hop with matching timing."""
+    anchor = None                                        # (geo, rtt, hop number) of the last confident hop
+    for h in hops:
+        reg = registered.get(h["ip"]) if h["ip"] else None
+        h["geo"], h["note"] = None, None
+        if h["public"]:
+            g, note = locate(h, src_pt, reg, ipmaps.get(h["ip"]))
+            # A weak or unplaced hop that answers about as fast as the last confidently placed
+            # hop cannot be thousands of km from it, so it is put beside that hop.
+            if (g is None or g["method"] in ("registered", "measured")) and anchor and h.get("best") is not None:
+                ag, artt, an = anchor
+                limit = (abs(h["best"] - artt) + 5) * KM_PER_MS_RTT + SLACK_KM
+                if g is None or km((ag["lat"], ag["lon"]), (g["lat"], g["lon"])) > limit:
+                    was = describe(g) if g else None
+                    g = dict(ag, method="estimated", detail=f"near hop {an}")
+                    note = (was + ", but its" if was else "Its") + f" timing matches hop {an}"
+            h["geo"], h["note"] = g, note
+            if g and g["method"] in CONFIDENT:
+                anchor = (g, h["best"], h["hop"])
+        h["as"] = reg.get("as") if reg else None
+    return hops
+
+
+# ---------------------------------------------------------------- tracing
+def parse_mtr(report):
+    hops = []
+    for h in report["hubs"]:
+        raw = h.get("host", "???")
+        m = HOP_RE.match(raw)
+        if m:
+            name, hip = m.group("name"), m.group("ip")
+        elif raw != "???":
+            name, hip = None, raw
+        else:
+            name, hip = None, None
+        if name == hip:
+            name = None
+        public = False
+        if hip:
+            try:
+                public = ipaddress.ip_address(hip).is_global
+            except ValueError:
+                hip = None
+        replied = hip is not None
+        hops.append({"hop": h["count"], "ip": hip, "name": name, "asn": h.get("ASN") if h.get("ASN") not in (None, "AS???") else None,
+                     "loss": h.get("Loss%"), "avg": h.get("Avg") if replied else None, "best": h.get("Best") if replied else None,
+                     "worst": h.get("Wrst") if replied else None, "public": public})
+    return hops
+
+
+def trace(ip, fam):
+    p = subprocess.run(["mtr", fam, "--json", "-b", "-z", "-c", CYCLES, "--gracetime", "2", ip],
+                       capture_output=True, text=True, timeout=90)
+    if p.returncode != 0:
+        raise RuntimeError("mtr failed")
+    return parse_mtr(json.loads(p.stdout)["report"])
+
+
+def source_ip():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 53))                  # no packet is sent; this just picks the outbound address
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def source_geo():
+    ip = source_ip()
+    g = geolocate([ip]).get(ip) if ip else None
+    if not g:
+        return ip, None
+    label = ", ".join(x for x in (g.get("city"), g.get("regionName"), g.get("countryCode")) if x)
+    return ip, {"label": label, "city": g.get("city"), "lat": g["lat"], "lon": g["lon"], "method": "server", "as": g.get("as")}
+
+
+# ---------------------------------------------------------------- http
+class Handler(BaseHTTPRequestHandler):
+    server_version = "menzil"
+
+    def send_json(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        path = u.path.rstrip("/")
+        if path.endswith("/api/info"):
+            ip, g = source_geo()
+            asn = (g.get("as") or "").split(" ")[0] if g else None
+            return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None})
+        if not path.endswith("/api"):
+            return self.send_json(404, {"error": "not found"})
+        target = (parse_qs(u.query).get("host") or [""])[0][:255]
+        client = self.headers.get("X-Real-IP") or self.client_address[0]
+        try:
+            ip, fam = resolve(target)
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        if not rate_ok(client):
+            return self.send_json(429, {"error": "Too many traces. Please wait a minute and try again."})
+        if not slots.acquire(blocking=False):
+            return self.send_json(503, {"error": "The server is busy running other traces. Try again in a few seconds."})
+        try:
+            hops = trace(ip, fam)
+        except Exception:
+            return self.send_json(502, {"error": "The trace could not be completed."})
+        finally:
+            slots.release()
+        src, src_g = source_geo()
+        pub = [h["ip"] for h in hops if h["public"]]
+        ipmaps = dict(zip(pub, pool.map(from_ipmap, pub)))
+        registered = geolocate(pub)
+        place_hops(hops, (src_g["lat"], src_g["lon"]) if src_g else None, registered, ipmaps)
+        self.send_json(200, {"target": target.strip(), "ip": ip, "source": {"ip": src, "geo": src_g},
+                             "hops": hops, "cycles": int(CYCLES)})
+
+    def log_message(self, fmt, *args):
+        pass  # don't log visitors' addresses or what they trace
+
+
+if __name__ == "__main__":
+    threading.Thread(target=load_peeringdb, daemon=True).start()
+    ThreadingHTTPServer(LISTEN, Handler).serve_forever()
