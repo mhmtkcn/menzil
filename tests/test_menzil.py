@@ -51,13 +51,13 @@ class Resolve(unittest.TestCase):
                 menzil.resolve(t)
 
     def test_rejects_bad_input(self):
-        for t in ("", "-c 100 1.1.1.1", "a;b", "foo..bar", "x" * 300, "localhost"):
+        for t in ("", "-c 100 8.8.8.8", "a;b", "foo..bar", "x" * 300, "localhost"):
             with self.assertRaises(ValueError, msg=t):
                 menzil.resolve(t)
 
     def test_public_literals(self):
-        self.assertEqual(menzil.resolve(" 1.1.1.1 "), ("1.1.1.1", "-4"))
-        self.assertEqual(menzil.resolve("[2606:4700:4700::1111]"), ("2606:4700:4700::1111", "-6"))
+        self.assertEqual(menzil.resolve(" 8.8.8.8 "), ("8.8.8.8", "-4"))
+        self.assertEqual(menzil.resolve("[2001:4860:4860::8888]"), ("2001:4860:4860::8888", "-6"))
 
 
 class ParseMtr(unittest.TestCase):

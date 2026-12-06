@@ -169,7 +169,7 @@
     <p class="sub">Type a hostname or IP. We run <code>mtr</code> from <span data-src-city>this server</span> and put every hop on the map, located by router names, internet exchange records, RIPE IPmap measurements and the speed of light.</p>
     <form class="search" id="f" autocomplete="off">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="host" name="host" placeholder="example.com or 1.1.1.1" aria-label="Hostname or IP address" maxlength="253" required spellcheck="false" autocapitalize="off" autocorrect="off">
+      <input id="host" name="host" placeholder="example.com or 8.8.8.8" aria-label="Hostname or IP address" maxlength="253" required spellcheck="false" autocapitalize="off" autocorrect="off">
       <button class="go" id="go" type="submit">Trace <kbd>↵</kbd></button>
     </form>
     <div class="chips" id="chips"><span>Try:</span></div>
@@ -264,7 +264,7 @@
   });
 
   /* ---------- example + recent chips ---------- */
-  var EXAMPLES = ['google.com', '1.1.1.1', 'bbc.co.uk', 'edgeuno.com', 'uol.com.br'];
+  var EXAMPLES = ['google.com', '8.8.8.8', 'bbc.co.uk', 'edgeuno.com', 'uol.com.br'];
   function recent() { try { return JSON.parse(localStorage.getItem('mtr-recent') || '[]'); } catch (e) { return []; } }
   function remember(t) { var r = recent().filter(function (x) { return x !== t; }); r.unshift(t); try { localStorage.setItem('mtr-recent', JSON.stringify(r.slice(0, 5))); } catch (e) {} drawChips(); }
   function drawChips() {
