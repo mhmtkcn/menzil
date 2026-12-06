@@ -60,23 +60,36 @@ class Resolve(unittest.TestCase):
         self.assertEqual(menzil.resolve("[2001:4860:4860::8888]"), ("2001:4860:4860::8888", "-6"))
 
 
-class ParseMtr(unittest.TestCase):
-    report = {"hubs": [
-        {"count": 1, "host": "_gateway (10.0.0.1)", "Loss%": 0.0, "Avg": 0.4, "Best": 0.3, "Wrst": 0.6, "ASN": "AS???"},
-        {"count": 2, "host": "???", "Loss%": 100.0, "Avg": 0.0, "Best": 0.0, "Wrst": 0.0},
-        {"count": 3, "host": "be2.mia1.example.net (8.8.4.4)", "Loss%": 0.0, "Avg": 1.2, "Best": 1.0, "Wrst": 1.5, "ASN": "AS15169"},
-        {"count": 4, "host": "8.8.8.8", "Loss%": 0.0, "Avg": 1.3, "Best": 1.1, "Wrst": 1.4, "ASN": "AS15169"},
-    ]}
+class RawTrace(unittest.TestCase):
+    lines = ["x 0 1", "h 0 10.0.0.1", "p 0 400 1", "x 1 2", "x 2 3", "h 2 8.8.4.4", "p 2 1200 3", "x 3 4", "h 3 8.8.8.8", "p 3 1100 4",
+             "x 4 5", "h 4 8.8.8.8", "p 4 1000 5", "d 2 be2.mia1.example.net", "d 3 8.8.8.8", "x 0 6", "p 0 300 6", "x 1 7", "junk", "p x 1"]
 
-    def test_parse(self):
-        h = menzil.parse_mtr(self.report)
-        self.assertEqual([x["ip"] for x in h], ["10.0.0.1", None, "8.8.4.4", "8.8.8.8"])
+    def feed(self, target="8.8.8.8"):
+        rt = menzil.RawTrace(target)
+        for line in self.lines:
+            rt.feed(line)
+        return rt
+
+    def test_hops(self):
+        h = self.feed().hops(final=True)
+        self.assertEqual([x["ip"] for x in h], ["10.0.0.1", None, "8.8.4.4", "8.8.8.8"])   # stops at the target
         self.assertEqual([x["public"] for x in h], [False, False, True, True])
-        self.assertIsNone(h[0]["asn"])
+        self.assertEqual((h[0]["best"], h[0]["worst"], h[0]["avg"]), (0.3, 0.4, 0.35))
         self.assertIsNone(h[1]["best"])                  # a silent hop has no timing, not 0 ms
+        self.assertEqual(h[1]["loss"], 100.0)
+        self.assertEqual(h[0]["loss"], 0.0)
         self.assertEqual(h[2]["name"], "be2.mia1.example.net")
-        self.assertIsNone(h[3]["name"])
-        self.assertEqual(h[3]["asn"], "AS15169")
+        self.assertIsNone(h[3]["name"])                  # mtr gives the address when there is no name
+        self.assertIsNone(h[0]["asn"])
+
+    def test_partial_and_unreached(self):
+        rt = self.feed()
+        self.assertIsNone(rt.hops()[0]["loss"])          # probes may still be in flight
+        self.assertEqual(rt.named(), {"8.8.4.4", "8.8.8.8"})
+        h = self.feed("1.1.1.1").hops(final=True)        # target never answered
+        self.assertEqual([x["hop"] for x in h], [1, 2, 3, 4, 5, 6])
+        self.assertIsNone(h[-1]["ip"])
+        self.assertEqual(len(self.feed("1.1.1.1").hops()), 5)
 
 
 class Placement(unittest.TestCase):
@@ -194,13 +207,13 @@ class SavedResults(unittest.TestCase):
     def setUp(self):
         import tempfile
         self.dir = tempfile.mkdtemp()
-        self.old = menzil.RESULTS_DIR, menzil.KEEP_DAYS
-        menzil.RESULTS_DIR, menzil.KEEP_DAYS = self.dir, 30
+        self.old = menzil.RESULTS_DIR, menzil.SAVE
+        menzil.RESULTS_DIR, menzil.SAVE = self.dir, True
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.dir)
-        menzil.RESULTS_DIR, menzil.KEEP_DAYS = self.old
+        menzil.RESULTS_DIR, menzil.SAVE = self.old
 
     def test_save_and_load(self):
         rid = menzil.save_result({"target": "example.com", "hops": []})
@@ -214,7 +227,7 @@ class SavedResults(unittest.TestCase):
         self.assertIsNone(menzil.load_result("aaaaaaaaaa"))    # well formed but missing
 
     def test_off(self):
-        menzil.KEEP_DAYS = 0
+        menzil.SAVE = False
         self.assertIsNone(menzil.save_result({"hops": []}))
 
 

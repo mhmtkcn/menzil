@@ -49,10 +49,24 @@ Every hop on the page shows which method placed it.
 ## The page
 
 - Map with the route, hop table with latency bars, and a plain-text report
-- Copy as text, Markdown or JSON, or download a `.txt`
+- **Live.** Hops appear on the map as they answer, instead of all at once
+  when `mtr` finishes
+- **Big jumps explained.** Where latency rises sharply and stays up, the hop
+  says so: a long-haul link (London to Cape Town, about 9,700 km), or far
+  more delay than the distance needs (a detour or a busy link). Routers that
+  are only slow to answer pings themselves are not flagged.
+- **Networks on the way,** in order: `AS7195 EdgeUno → AS30844 Liquid → …`
+- **Trace to me.** One click traces from the server back to the visitor's
+  own connection
+- Copy as text, Markdown or JSON, download a `.txt`, or save the map as a
+  PNG with a caption
 - **Permanent links.** Every trace is saved under a short id
   (`/mtr/?r=k3f9x2abcd`), so a link pasted into a ticket shows the same
-  result next month instead of tracing again
+  result next month instead of tracing again. Saved traces never change, so
+  browsers cache them.
+- **Compare.** *Run again and compare* traces the same host and shows what
+  changed: where the path differs, the latency and the networks. The link
+  (`?r=NEW&vs=OLD`) keeps the comparison.
 - **IPv4 or IPv6.** When the server has both, visitors can pick one or let
   Menzil choose
 - **English, Turkish, Spanish and Portuguese,** picked from the browser's
@@ -96,7 +110,7 @@ can't be turned into an attack or scanning tool:
 - **No logs.** Menzil does not log visitors' addresses or what they trace.
   The limit counters hold network prefixes in memory for at most an hour.
   Saved traces hold the target and its hops, nothing about who asked, and
-  are deleted after a year (`MENZIL_KEEP_DAYS`).
+  are kept until you delete them, or for `MENZIL_KEEP_DAYS`.
 
 The nginx example adds one more request limit in front of all of this.
 
@@ -154,22 +168,30 @@ Environment variables, set in the systemd unit:
     MENZIL_ASN_DB       ... and ASN database (for example MaxMind GeoLite2)
     MENZIL_DB_UPDATE    1 to download and refresh DB-IP's databases; defaults
                         to 0 when MENZIL_CITY_DB is set
-    MENZIL_KEEP_DAYS    days to keep saved traces for permanent links
-                        (default 365; 0 turns saving off)
+    MENZIL_SAVE         1 to save traces for permanent links (default), 0 not to
+    MENZIL_KEEP_DAYS    days to keep saved traces (default 0: forever). A saved
+                        trace is a few kilobytes.
 
 ## API
 
     GET /mtr/api/challenge                        a puzzle: {"challenge", "bits"}
     GET /mtr/api?host=example.com&pow=CHALLENGE:N  trace a host; add &fam=4 or &fam=6
-                                                  to pick the IP version
+                                                  to pick the IP version, and &stream=1
+                                                  to get hops as they answer
     GET /mtr/api/r/ID                             a saved trace
-    GET /mtr/api/info                             where this server is, and whether
-                                                  it can trace over IPv6
+    GET /mtr/api/info                             where this server is, whether it
+                                                  can trace over IPv6, and the
+                                                  visitor's address ("you")
 
 `N` is a number such that SHA-256 of `CHALLENGE:N` starts with `bits`
 zero bits. Results reused from the last 5 minutes and saved traces don't
 need a solved puzzle. Errors come with a `code` (for example `not_public`
 or `limit_target`) as well as an English `error` message.
+
+With `&stream=1` a fresh trace answers with newline-delimited JSON
+(`application/x-ndjson`): one `start` line, `hops` lines with the route so
+far, then `done` with the full result (or `error`). Cached results and
+errors before the trace starts come back as plain JSON, as without it.
 
 ## Test
 

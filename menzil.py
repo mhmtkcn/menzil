@@ -41,10 +41,10 @@ DB_UPDATE = os.environ.get("MENZIL_DB_UPDATE", "0" if os.environ.get("MENZIL_CIT
 KM_PER_MS_RTT = 100      # light in fiber covers ~200 km per ms one way, so ~100 km per ms of round trip
 SLACK_KM = 50
 HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\.?$")
-HOP_RE = re.compile(r"^(?P<name>.+?) \((?P<ip>[0-9a-fA-F:.]+)\)$")
 UA = "menzil (+https://github.com/mhmtkcn/menzil)"
-# Finished traces are saved so a shared link shows the same result later. 0 turns saving off.
-KEEP_DAYS = int(os.environ.get("MENZIL_KEEP_DAYS", "365"))
+# Finished traces are saved so a shared link shows the same result later.
+SAVE = os.environ.get("MENZIL_SAVE", "1") == "1"
+KEEP_DAYS = int(os.environ.get("MENZIL_KEEP_DAYS", "0"))  # 0 keeps saved traces forever
 RESULTS_DIR = os.path.join(DB_DIR, "results")
 RESULT_ID_RE = re.compile(r"^[a-z2-7]{10}$")
 # Where people report misuse or problems with this instance: a URL or an email address.
@@ -86,6 +86,13 @@ cache, cache_lock = {}, threading.Lock()
 pow_secret, pow_used, pow_lock = os.urandom(32), {}, threading.Lock()
 
 
+def is_public(addr):
+    try:
+        return ipaddress.ip_address(addr).is_global
+    except ValueError:
+        return False
+
+
 def network_of(addr):
     """Group addresses the way one user or one site usually holds them: a /24, or a /48 for IPv6."""
     try:
@@ -118,7 +125,7 @@ def result_path(rid):
 
 def save_result(result):
     """Write a finished trace to disk and return its id, or None if saving is off or fails."""
-    if KEEP_DAYS <= 0:
+    if not SAVE:
         return None
     rid = new_result_id()
     path = result_path(rid)
@@ -515,38 +522,103 @@ def place_hops(hops, src_pt, registered, ipmaps):
 
 
 # ---------------------------------------------------------------- tracing
-def parse_mtr(report):
-    hops = []
-    for h in report["hubs"]:
-        raw = h.get("host", "???")
-        m = HOP_RE.match(raw)
-        if m:
-            name, hip = m.group("name"), m.group("ip")
-        elif raw != "???":
-            name, hip = None, raw
-        else:
-            name, hip = None, None
-        if name == hip:
-            name = None
-        public = False
-        if hip:
+class RawTrace:
+    """Collects `mtr --raw` lines into hops, so partial results can be shown while mtr runs.
+
+    x <pos> <seq>: probe sent · h <pos> <ip>: who answered · d <pos> <name>: its DNS name
+    p <pos> <usec> <seq>: a reply and its round trip. pos 0 is hop 1."""
+
+    def __init__(self, target):
+        self.target, self.ip, self.name, self.sent, self.rtts = target, {}, {}, {}, {}
+
+    def feed(self, line):
+        """Take one line; True if it changed what a visitor would see."""
+        f = line.split()
+        if len(f) < 3 or not f[1].isdigit() or int(f[1]) > 64:
+            return False
+        kind, pos = f[0], int(f[1])
+        if kind == "x":
+            self.sent[pos] = self.sent.get(pos, 0) + 1
+        elif kind == "h":
             try:
-                public = ipaddress.ip_address(hip).is_global
+                self.ip.setdefault(pos, str(ipaddress.ip_address(f[2])))
             except ValueError:
-                hip = None
-        replied = hip is not None
-        hops.append({"hop": h["count"], "ip": hip, "name": name, "asn": h.get("ASN") if h.get("ASN") not in (None, "AS???") else None,
-                     "loss": h.get("Loss%"), "avg": h.get("Avg") if replied else None, "best": h.get("Best") if replied else None,
-                     "worst": h.get("Wrst") if replied else None, "public": public})
-    return hops
+                return False
+        elif kind == "d":
+            self.name.setdefault(pos, f[2])
+        elif kind == "p" and f[2].isdigit():
+            self.rtts.setdefault(pos, []).append(int(f[2]) / 1000)
+        else:
+            return False
+        return kind != "x"
+
+    def named(self):
+        """Addresses whose reverse DNS lookup is done (a name, or none)."""
+        return {ip for pos, ip in self.ip.items() if pos in self.name}
+
+    def hops(self, final=False):
+        end = next((pos for pos in sorted(self.ip) if self.ip[pos] == self.target), None)
+        if end is None:                                  # not reached: show one silent hop past the last reply
+            end = max(self.ip) + (1 if final else 0) if self.ip else -1
+        out = []
+        for pos in range(end + 1):
+            ip, rtts, sent = self.ip.get(pos), self.rtts.get(pos, []), self.sent.get(pos, 0)
+            public = bool(ip) and ipaddress.ip_address(ip).is_global
+            name = self.name.get(pos)
+            a = asn_db.get(ip) if public else None
+            num = (a or {}).get("autonomous_system_number")
+            out.append({"hop": pos + 1, "ip": ip, "name": name if name and name != ip else None, "asn": f"AS{num}" if num else None,
+                        "loss": round(100 * max(sent - len(rtts), 0) / sent, 1) if final and sent else (100.0 if final else None),
+                        "avg": round(sum(rtts) / len(rtts), 3) if rtts else None, "best": min(rtts) if rtts else None,
+                        "worst": max(rtts) if rtts else None, "public": public})
+        return out
 
 
-def trace(ip, fam):
-    p = subprocess.run(["mtr", fam, "--json", "-b", "-z", "-c", CYCLES, "-m", "30", "--gracetime", "1", ip],
-                       capture_output=True, text=True, timeout=90)
+def trace(ip, fam, on_update=None, every=0.5):
+    """Run mtr and return the hops; on_update(raw_trace) is called as replies come in."""
+    p = subprocess.Popen(["mtr", fam, "--raw", "-c", CYCLES, "-m", "30", "--gracetime", "1", ip],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    killer = threading.Timer(90, p.kill)
+    killer.start()
+    rt, shown, changed = RawTrace(ip), 0.0, False
+    try:
+        for line in p.stdout:
+            changed |= rt.feed(line)
+            if on_update and changed and time.monotonic() - shown >= every:
+                on_update(rt)
+                shown, changed = time.monotonic(), False
+        p.wait()
+    finally:
+        killer.cancel()
+        p.stdout.close()
     if p.returncode != 0:
         raise RuntimeError("mtr failed")
-    return parse_mtr(json.loads(p.stdout)["report"])
+    return rt.hops(final=True)
+
+
+class Locator:
+    """Places the hops of one trace. RIPE IPmap is asked in the background as soon as a hop's
+    name and timing are known, so most answers are in by the time mtr finishes."""
+
+    def __init__(self, src_pt):
+        self.src, self.jobs = src_pt, {}
+
+    def ask(self, hops, named=None):
+        for h in hops:
+            if h["ip"] and h["ip"] not in self.jobs and h["best"] is not None and (named is None or h["ip"] in named) and needs_ipmap(h, self.src):
+                self.jobs[h["ip"]] = pool.submit(from_ipmap, h["ip"])
+
+    def place(self, hops, final=False):
+        if final:
+            self.ask(hops)
+        ipmaps = {}
+        for ip, job in self.jobs.items():
+            try:
+                if final or job.done():
+                    ipmaps[ip] = job.result(timeout=10)
+            except Exception:
+                pass
+        return place_hops(hops, self.src, geolocate([h["ip"] for h in hops if h["public"]]), ipmaps)
 
 
 def source_ip(version=4):
@@ -578,11 +650,11 @@ def source_geo(version=4):
 class Handler(BaseHTTPRequestHandler):
     server_version = "menzil"
 
-    def send_json(self, code, obj):
+    def send_json(self, code, obj, cache="no-store"):
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
@@ -593,16 +665,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         path = u.path.rstrip("/")
+        visitor = self.headers.get("X-Real-IP") or self.client_address[0]
         if path.endswith("/api/info"):
             ip, g = source_geo()
             asn = (g.get("as") or "").split(" ")[0] if g else None
+            you = visitor if is_public(visitor) else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
-                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": KEEP_DAYS > 0})
+                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you})
         m = re.search(r"/api/r/([^/]*)$", path)
-        if m:                                            # a saved trace: no packets, no puzzle
+        if m:                                            # a saved trace never changes, so browsers may keep it
             r = load_result(m.group(1))
-            return self.send_json(200, dict(r, saved=True)) if r else self.fail(404, "no_result", "That saved trace does not exist or has expired.")
-        client = network_of(self.headers.get("X-Real-IP") or self.client_address[0])
+            if not r:
+                return self.fail(404, "no_result", "That saved trace does not exist or has expired.")
+            return self.send_json(200, dict(r, saved=True), "public, max-age=31536000, immutable")
+        client = network_of(visitor)
         if path.endswith("/api/challenge"):
             return self.send_json(200, pow_challenge(client))
         if not path.endswith("/api"):
@@ -624,24 +700,54 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(429, reason[0], reason[1])
         if not slots.acquire(blocking=False):
             return self.fail(503, "busy", "The server is busy running other traces. Try again in a few seconds.")
+        src, src_g = source_geo(6 if flag == "-6" else 4)
+        loc = Locator((src_g["lat"], src_g["lon"]) if src_g else None)
+        result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "cycles": int(CYCLES)}
+        live = (q.get("stream") or [""])[0] == "1"     # newline-delimited JSON: hops appear as they answer
+        if live:
+            self.open_stream()
+            self.emit(dict(result, type="start"))
+
+        def update(rt):
+            hops = rt.hops()
+            loc.ask(hops, rt.named())
+            self.emit({"type": "hops", "hops": loc.place(hops)})
+
         try:
-            hops = trace(ip, flag)
+            hops = trace(ip, flag, update if live else None)
         except Exception:
+            if live:
+                return self.emit({"type": "error", "code": "trace_failed", "error": "The trace could not be completed."})
             return self.fail(502, "trace_failed", "The trace could not be completed.")
         finally:
             slots.release()
-        src, src_g = source_geo(6 if flag == "-6" else 4)
-        src_pt = (src_g["lat"], src_g["lon"]) if src_g else None
-        ask = [h["ip"] for h in hops if needs_ipmap(h, src_pt)]
-        ipmaps = dict(zip(ask, pool.map(from_ipmap, ask)))
-        place_hops(hops, src_pt, geolocate([h["ip"] for h in hops if h["public"]]), ipmaps)
-        result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "hops": hops,
-                  "cycles": int(CYCLES), "time": int(time.time())}
+        result.update(hops=loc.place(hops, final=True), time=int(time.time()))
         rid = save_result(result)
         if rid:
             result["id"] = rid
         store(ip, result)
-        self.send_json(200, dict(result, cached=False, age=0))
+        final = dict(result, cached=False, age=0)
+        if live:
+            return self.emit({"type": "done", "result": final})
+        self.send_json(200, final)
+
+    def open_stream(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")    # nginx passes each line on at once
+        self.end_headers()
+        self.gone = False
+
+    def emit(self, obj):
+        """Send one line of a stream. A visitor who leaves does not stop the trace; it is still saved."""
+        if self.gone:
+            return
+        try:
+            self.wfile.write((json.dumps(obj, separators=(",", ":")) + "\n").encode())
+            self.wfile.flush()
+        except OSError:
+            self.gone = True
 
     def log_message(self, fmt, *args):
         pass  # don't log visitors' addresses or what they trace
@@ -651,6 +757,6 @@ if __name__ == "__main__":
     threading.Thread(target=load_peeringdb, daemon=True).start()
     if DB_UPDATE:
         threading.Thread(target=keep_dbs_fresh, daemon=True).start()
-    if KEEP_DAYS > 0:
+    if SAVE and KEEP_DAYS > 0:
         threading.Thread(target=prune_results, daemon=True).start()
     ThreadingHTTPServer(LISTEN, Handler).serve_forever()
