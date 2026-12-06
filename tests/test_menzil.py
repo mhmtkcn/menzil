@@ -244,3 +244,17 @@ class Explanations(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TraceCounter(unittest.TestCase):
+    def test_survives_restart(self):
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), "count.json")
+        c = menzil.Counter(path)
+        self.assertEqual(c.n, 0)
+        c.add()
+        c.add()
+        self.assertEqual(menzil.Counter(path).n, 2)       # read back after a "restart"
+        with open(path, "w") as f:
+            f.write("not json")
+        self.assertEqual(menzil.Counter(path).n, 0)       # a damaged file starts again rather than failing

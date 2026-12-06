@@ -183,6 +183,10 @@ Environment variables, set in the systemd unit:
                         downloaded to MENZIL_DB_DIR and refreshed monthly
                         (default 0: the data is licensed for non-commercial
                         use only, so turn it on only if that fits your site)
+    MENZIL_COUNT_START  added to the "traces run" counter at the bottom of the
+                        page, for an instance that ran traces before it kept
+                        count (default 0). The count itself is kept in
+                        MENZIL_DB_DIR/count.json.
     MENZIL_SAVE         1 to save traces for permanent links (default), 0 not to
     MENZIL_KEEP_DAYS    days to keep saved traces (default 0: forever). A saved
                         trace is a few kilobytes.

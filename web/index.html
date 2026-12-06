@@ -33,6 +33,7 @@
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
   } }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }   /* the hidden attribute wins over any display rule */
   html, body { margin: 0; }
   body { font: 15px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background:
     radial-gradient(900px 420px at 12% -10%, var(--accent-soft), transparent 70%),
@@ -153,6 +154,9 @@
   .how b { display: block; margin-bottom: 2px; }
   .note { color: var(--dim); font-size: 13px; margin: 0; }
   footer { color: var(--dim); font-size: 13px; padding: 10px 0 30px; }
+  .counter { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 26px 0 6px; color: var(--muted); font-size: 14px; }
+  .counter b { font: 700 22px var(--mono); color: var(--ink); letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+  .counter i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.2); }
 
   .empty { display: grid; place-items: center; text-align: center; padding: 40px 20px; color: var(--muted); }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px; transition: all .2s; z-index: 2000; pointer-events: none; }
@@ -162,7 +166,6 @@
   @media (max-width: 640px) { #map { height: 360px; } .hide-sm { display: none; } .latbar { display: none; } .go kbd { display: none; } .search input { font-size: 16px; } .cp { opacity: 1; } }
   .langsel { appearance: none; -webkit-appearance: none; padding: 0 12px; cursor: pointer; font-family: var(--mono); }
   .fam { display: flex; flex: none; align-self: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .fam[hidden] { display: none; }
   .fam button { border: 0; background: transparent; color: var(--muted); font: 600 12px var(--mono); padding: 7px 10px; cursor: pointer; }
   .fam button + button { border-left: 1px solid var(--line); }
   .fam button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); }
@@ -260,6 +263,7 @@
     <div class="card"><b><span class="m m-estimated" style="margin:0" data-t="m_estimated">estimated</span></b><span data-t-html="how_estimated">Answers as fast as an earlier hop, so it sits beside it.</span></div>
     <div class="card"><b><span class="m m-registered" style="margin:0" data-t="m_registered">registered</span></b><span data-t-html="how_registered">Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</span></div>
   </section>
+  <div class="counter" id="counter" hidden><i></i><span id="counter-text"></span></div>
   <footer data-t-html="footer">Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Results are reused for 5 minutes, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. <a href="https://db-ip.com">IP Geolocation by DB-IP</a>. Misuse or a problem with a trace? <a class="contact" href="https://github.com/mhmtkcn/menzil/issues">Contact the operator</a>.</footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -274,7 +278,7 @@
   var last = null, map = null, tiles = null, layer = null, markersByHop = {};
   var ISSUES = 'https://github.com/mhmtkcn/menzil/issues/new';
   var cmpWith = null, liveN = 0, routeSegs = [], pins = [];
-  var SRC = { label: '', asn: '', city: '', you: '', cables: false }, CONTACT = 'https://github.com/mhmtkcn/menzil/issues', fam = '';
+  var SRC = { label: '', asn: '', city: '', you: '', cables: false }, traces = null, CONTACT = 'https://github.com/mhmtkcn/menzil/issues', fam = '';
 
   /* ---------- language ---------- */
   var STR = window.MENZIL_STRINGS, LANGS = ['en', 'tr', 'es', 'pt'];
@@ -304,6 +308,7 @@
     $('live').textContent = t('live', { place: place });
     $('sub').innerHTML = t('sub', { from: SRC.city ? t('from_city', { city: esc(SRC.city) }) : t('from_server') });
     $('legend-start').textContent = SRC.city || t('start');
+    showCount(traces);
     drawChips();
     if (last) { render(last, true); }
   }
@@ -311,6 +316,17 @@
     lang = this.value; try { localStorage.setItem('menzil-lang', lang); } catch (e) {}
     applyLang();
   });
+
+  /* ---------- traces run on this server, shown above the footer ---------- */
+  function showCount(n, from) {
+    if (n == null) return;
+    var el = $('counter-text'), parts = t('traces_run', { n: '\u0000' }).split('\u0000');
+    $('counter').hidden = false;
+    function put(v) { el.innerHTML = esc(parts[0]) + '<b>' + Math.round(v).toLocaleString(lang) + '</b>' + esc(parts[1] || ''); }
+    if (from == null || matchMedia('(prefers-reduced-motion: reduce)').matches) return put(n);
+    var t0 = performance.now(), dur = 1200;
+    (function step(now) { var k = Math.min(1, (now - t0) / dur); put(from + (n - from) * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); })(t0);
+  }
 
   /* ---------- helpers ---------- */
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -737,6 +753,7 @@
       .then(function (x) {
         if (!x.ok) throw new Error(errText(x.j, useFam));
         var d = x.j; d.fam = useFam;
+        if (!d.cached && traces != null) { traces += 1; showCount(traces); }
         var C = comparison(d, cmpWith);
         history.replaceState(null, '', d.id ? '?r=' + d.id + (C ? '&vs=' + C.old.id : '') : '?host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : ''));
         show(d, t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''));
@@ -763,6 +780,7 @@
   applyLang();
   fetch('api/info').then(function (r) { return r.json(); }).then(function (i) {
     SRC.asn = i.asn || ''; SRC.label = i.label || ''; SRC.city = i.city || ''; SRC.you = i.you || ''; SRC.cables = !!i.cables;
+    if (typeof i.traces === 'number') { showCount(i.traces, Math.max(0, i.traces - 400)); traces = i.traces; }
     if (i.contact) CONTACT = /^[^\s@\/]+@[^\s@\/]+$/.test(i.contact) ? 'mailto:' + i.contact : /^https:\/\//.test(i.contact) ? i.contact : CONTACT;
     $('fam').hidden = !i.ipv6;
     applyLang();

@@ -48,6 +48,10 @@ SAVE = os.environ.get("MENZIL_SAVE", "1") == "1"
 KEEP_DAYS = int(os.environ.get("MENZIL_KEEP_DAYS", "0"))  # 0 keeps saved traces forever
 RESULTS_DIR = os.path.join(DB_DIR, "results")
 RESULT_ID_RE = re.compile(r"^[a-z2-7]{10}$")
+# The page shows how many traces this server has run. COUNT_START is added to the count,
+# for an instance that ran traces before it kept count.
+COUNT_START = int(os.environ.get("MENZIL_COUNT_START", "0"))
+COUNT_FILE = os.path.join(DB_DIR, "count.json")
 # Submarine cable guesses use TeleGeography's map data, which is licensed for non-commercial
 # use only (CC BY-NC-SA 3.0), so they are off unless you turn them on.
 CABLES = os.environ.get("MENZIL_CABLES", "0") == "1"
@@ -168,6 +172,37 @@ def prune_results():
         except OSError:
             pass
         time.sleep(24 * 3600)
+
+
+class Counter:
+    """Traces run, kept on disk so a restart does not reset it."""
+
+    def __init__(self, path):
+        self.path, self.lock = path, threading.Lock()
+        try:
+            with open(path) as f:
+                self.n = int(json.load(f)["traces"])
+        except (OSError, ValueError, KeyError, TypeError):
+            self.n = 0
+
+    def add(self):
+        with self.lock:
+            self.n += 1
+            try:
+                tmp = self.path + ".part"
+                with open(tmp, "w") as f:
+                    json.dump({"traces": self.n}, f)
+                os.replace(tmp, self.path)
+            except OSError:
+                pass
+            return self.n
+
+
+counter = Counter(COUNT_FILE)
+
+
+def traces_run():
+    return COUNT_START + counter.n
 
 
 def cached(ip):
@@ -701,7 +736,8 @@ class Handler(BaseHTTPRequestHandler):
             asn = (g.get("as") or "").split(" ")[0] if g else None
             you = visitor if is_public(visitor) else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
-                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you, "cables": CABLES})
+                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you, "cables": CABLES,
+                                        "traces": traces_run()})
         m = re.search(r"/api/r/([^/]*)$", path)
         if m:                                            # a saved trace never changes, so browsers may keep it
             r = load_result(m.group(1))
@@ -756,6 +792,7 @@ class Handler(BaseHTTPRequestHandler):
         if rid:
             result["id"] = rid
         store(ip, result)
+        counter.add()
         final = dict(result, cached=False, age=0)
         if live:
             return self.emit({"type": "done", "result": final})
