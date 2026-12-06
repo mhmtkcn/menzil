@@ -55,6 +55,13 @@ Every hop on the page shows which method placed it.
   says so: a long-haul link (London to Cape Town, about 9,700 km), or far
   more delay than the distance needs (a detour or a busy link). Routers that
   are only slow to answer pings themselves are not flagged.
+- **Which subsea cable?** (optional, `MENZIL_CABLES=1`) When a jump crosses
+  the sea, Menzil guesses the cable: one whose landing stations are near both
+  hops and whose route (over land to a landing station, along the cable, over
+  land again) fits in the measured latency. A cable owned by a network seen at
+  the jump, or named in a router name, ranks first. The best guess is drawn on
+  the map, dashed, with up to two runners-up. Traceroute never sees the cable
+  itself, so this is always labelled a guess.
 - **Networks on the way,** in order: `AS7195 EdgeUno → AS30844 Liquid → …`
 - **Trace to me.** One click traces from the server back to the visitor's
   own connection
@@ -168,6 +175,10 @@ Environment variables, set in the systemd unit:
     MENZIL_ASN_DB       ... and ASN database (for example MaxMind GeoLite2)
     MENZIL_DB_UPDATE    1 to download and refresh DB-IP's databases; defaults
                         to 0 when MENZIL_CITY_DB is set
+    MENZIL_CABLES       1 to guess subsea cables from TeleGeography's map data,
+                        downloaded to MENZIL_DB_DIR and refreshed monthly
+                        (default 0: the data is licensed for non-commercial
+                        use only, so turn it on only if that fits your site)
     MENZIL_SAVE         1 to save traces for permanent links (default), 0 not to
     MENZIL_KEEP_DAYS    days to keep saved traces (default 0: forever). A saved
                         trace is a few kilobytes.
@@ -199,7 +210,8 @@ errors before the trace starts come back as plain JSON, as without it.
 
 Offline tests for router-name parsing, the speed-of-light check, input
 checks, `mtr` output parsing, hop placement, the browser check, the limits,
-the result cache and the database reader. They run on every push.
+the result cache, the database reader and the cable guesses. They run on
+every push.
 
 ## Data sources
 
@@ -215,6 +227,12 @@ the result cache and the database reader. They run on every push.
 - [OpenStreetMap](https://www.openstreetmap.org/) map tiles, under the
   [tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
   Heavy use needs your own tile server.
+- [TeleGeography Submarine Cable Map](https://www.submarinecablemap.com/)
+  for cable routes, landing stations and owners, only with
+  `MENZIL_CABLES=1`. Licensed
+  [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/):
+  non-commercial use, with credit (the page footer adds it). Not included in
+  this repository; your server downloads it.
 - [Leaflet](https://leafletjs.com/) 1.9.4, included in `web/vendor/`
   (BSD 2-Clause), so visitors' browsers only talk to your server and the
   map tiles

@@ -7,6 +7,8 @@ Wants=network-online.target
 ExecStart=/usr/bin/python3 -I /opt/menzil/menzil.py
 # Environment=MENZIL_PORT=8090 MENZIL_RATE=6 MENZIL_MAX_TRACES=3
 # Environment=MENZIL_CONTACT=noc@example.com
+# Subsea cable guesses (TeleGeography data, non-commercial use only):
+# Environment=MENZIL_CABLES=1
 # Location databases live here and are refreshed monthly
 StateDirectory=menzil
 Restart=on-failure

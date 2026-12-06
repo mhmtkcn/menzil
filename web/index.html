@@ -177,6 +177,8 @@
   .path .as b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
   .path i { color: var(--dim); font-style: normal; }
   .jump { color: var(--amber); font-size: 12px; margin-top: 2px; }
+  .cable { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .cable a { color: var(--amber); font-weight: 600; }
   .was { color: var(--amber); font: 11.5px var(--mono); }
   .cmp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 12px 18px; font-size: 14px; border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
   .cmp .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; display: block; }
@@ -232,7 +234,7 @@
 
     <div class="card mapcard">
       <div id="map"></div>
-      <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span></div>
+      <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span><span id="legend-cable" hidden><i class="dot" style="border-radius:0;height:0;border-top:3px dashed var(--amber)"></i><span data-t="cable_legend">possible cable</span></span></div>
     </div>
 
     <div class="card hops">
@@ -272,7 +274,7 @@
   var last = null, map = null, tiles = null, layer = null, markersByHop = {};
   var ISSUES = 'https://github.com/mhmtkcn/menzil/issues/new';
   var cmpWith = null, liveN = 0, routeSegs = [], pins = [];
-  var SRC = { label: '', asn: '', city: '', you: '' }, CONTACT = 'https://github.com/mhmtkcn/menzil/issues', fam = '';
+  var SRC = { label: '', asn: '', city: '', you: '', cables: false }, CONTACT = 'https://github.com/mhmtkcn/menzil/issues', fam = '';
 
   /* ---------- language ---------- */
   var STR = window.MENZIL_STRINGS, LANGS = ['en', 'tr', 'es', 'pt'];
@@ -297,6 +299,7 @@
     document.querySelectorAll('[data-t-ph]').forEach(function (el) { el.placeholder = t(el.getAttribute('data-t-ph')); });
     document.querySelectorAll('[data-t-aria]').forEach(function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-t-aria'))); });
     document.querySelectorAll('footer a.contact').forEach(function (a) { a.href = CONTACT; });
+    if (SRC.cables) document.querySelector('footer').insertAdjacentHTML('beforeend', ' ' + t('cable_credit'));
     var place = [SRC.city, SRC.asn].filter(Boolean).join(' · ') || t('this_server');
     $('live').textContent = t('live', { place: place });
     $('sub').innerHTML = t('sub', { from: SRC.city ? t('from_city', { city: esc(SRC.city) }) : t('from_server') });
@@ -396,6 +399,16 @@
     return out;
   }
   function jumpText(j, lng) { return t('jump_' + j.kind, { ms: j.ms, n: j.n, km: j.km == null ? '' : j.km.toLocaleString(lng || lang) }, lng); }
+  var CABLE_URL = 'https://www.submarinecablemap.com/submarine-cable/';
+  function cableText(c, lng, html) {   // "Possibly via SAT-3 (Sesimbra, Portugal ↔ Melkbosstrand, South Africa) · Liquid ... is an owner · or WACS, ACE"
+    var g = c.guesses[0], e = html ? esc : function (x) { return x; };
+    var name = html ? '<a href="' + esc(CABLE_URL + g.id) + '" target="_blank" rel="noopener">' + esc(g.name) + '</a>' : g.name;
+    var parts = [t('cable_via', { name: '\u0000' }, lng).split('\u0000').map(e).join(name) + ' (' + e(g.from) + ' ↔ ' + e(g.to) + ')'];
+    if (g.named) parts.push(e(t('cable_named', null, lng)));
+    else if (g.owner) parts.push(e(t('cable_owner', { owner: g.owner }, lng)));
+    if (c.guesses.length > 1) parts.push(e(t('cable_or', { names: c.guesses.slice(1).map(function (x) { return x.name; }).join(', ') }, lng)));
+    return parts.join(' · ');
+  }
   function netPath(d) {   // networks in the order the packets cross them
     var out = [], all = [d.source.geo && d.source.geo.as].concat(d.hops.map(function (h) { return h.as || h.asn; }));
     all.forEach(function (a) { if (a && (!out.length || out[out.length - 1].split(' ')[0] !== a.split(' ')[0])) out.push(a); });
@@ -428,7 +441,11 @@
       line(function (c) { return c[1]; })].concat(R.map(function (r) { return line(function (c) { return r[c[0]]; }); })).concat(notes(d)).join('\n');
   }
   function notes(d) {   // English, like the rest of the report
-    var J = jumps(d), out = Object.keys(J).map(function (h) { return '  hop ' + h + ': ' + jumpText(J[h], 'en'); }), c = comparison(d, cmpWith);
+    var J = jumps(d), out = [], c = comparison(d, cmpWith);
+    d.hops.forEach(function (h) {
+      if (J[h.hop]) out.push('  hop ' + h.hop + ': ' + jumpText(J[h.hop], 'en'));
+      if (h.cable) out.push('  hop ' + h.cable.from + ' -> ' + h.hop + ': ' + cableText(h.cable, 'en') + ' (a guess from TeleGeography data)');
+    });
     if (c) out.push('  compared with ' + shareUrl(c.old) + ': ' + (c.at ? 'path changed at hop ' + c.at : 'same path') + ', latency ' + ms(c.oldMs) + ' -> ' + ms(c.newMs) + ' ms');
     return out.length ? ['', 'Notes:'].concat(out) : [];
   }
@@ -474,18 +491,31 @@
     ensureMap(); layer.clearLayers(); markersByHop = {}; routeSegs = []; pins = [];
     var css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim(), accent2 = css.getPropertyValue('--accent2').trim();
     var nodes = [{ hop: 0, ip: d.source.ip, geo: d.source.geo, src: true }].concat(d.hops), lastHop = d.hops.length ? d.hops[d.hops.length - 1].hop : -1;
-    var pts = [], groups = {}, prevLon = null;
+    var pts = [], groups = {}, prevLon = null, shownLon = {};
     nodes.forEach(function (n) {
       var g = n.geo; if (!g || g.lat == null) return;
       var lon = g.lon;   // unwrap longitude so a leg like Los Angeles -> Tokyo crosses the Pacific, not the Atlantic
       if (prevLon != null) { while (lon - prevLon > 180) lon -= 360; while (lon - prevLon < -180) lon += 360; }
-      prevLon = lon;
+      prevLon = lon; shownLon[n.src ? 0 : n.hop] = lon;
       var key = g.lat.toFixed(2) + ',' + lon.toFixed(2);
       (groups[key] = groups[key] || { lat: g.lat, lon: lon, geo: g, items: [] }).items.push(n);
       var p = pts[pts.length - 1]; if (!p || p[0] !== g.lat || p[1] !== lon) pts.push([g.lat, lon]);
     });
+    var anyCable = false;
+    d.hops.forEach(function (h) {   // the guessed cable, drawn under the route
+      var g = h.cable && h.cable.guesses[0], from = h.cable && shownLon[h.cable.from];
+      if (!g || !g.route || from == null) return;
+      var line = [], prev = null;
+      g.route.forEach(function (p) { var lon = p[1]; if (prev != null) { while (lon - prev > 180) lon -= 360; while (lon - prev < -180) lon += 360; } prev = lon; line.push([p[0], lon]); });
+      var off = Math.round((from - line[0][1]) / 360) * 360;
+      line = line.map(function (p) { return [p[0], p[1] + off]; });
+      L.polyline(line, { color: css.getPropertyValue('--amber').trim(), weight: 3, opacity: .8, dashArray: '6 7' })
+        .bindPopup('<b>' + cableText(h.cable, null, true) + '</b><br><small class="dim">' + esc(t('m_estimated')) + ' · TeleGeography</small>', { maxWidth: 340 }).addTo(layer);
+      routeSegs.push({ pts: line, cable: true }); anyCable = true;
+    });
+    $('legend-cable').hidden = !anyCable;
     for (var i = 1; i < pts.length; i++) {
-      var seg = arc(pts[i - 1], pts[i]); routeSegs.push(seg);
+      var seg = arc(pts[i - 1], pts[i]); routeSegs.push({ pts: seg });
       L.polyline(seg, { color: accent2, weight: 7, opacity: .18 }).addTo(layer);
       L.polyline(seg, { color: accent, weight: 3, opacity: .95, className: 'route' }).addTo(layer);
     }
@@ -523,12 +553,13 @@
       });
       x.filter = 'none'; x.lineCap = 'round'; x.lineJoin = 'round';
       routeSegs.forEach(function (seg) {
-        var P = seg.map(function (p) { return map.latLngToContainerPoint(p); });
-        [[v('--accent2'), 7, .25], [v('--accent'), 3, 1]].forEach(function (s) {
-          x.strokeStyle = s[0]; x.lineWidth = s[1]; x.globalAlpha = s[2]; x.beginPath();
+        var P = seg.pts.map(function (p) { return map.latLngToContainerPoint(p); });
+        (seg.cable ? [[v('--amber'), 3, .8, [6, 7]]] : [[v('--accent2'), 7, .25], [v('--accent'), 3, 1]]).forEach(function (s) {
+          x.strokeStyle = s[0]; x.lineWidth = s[1]; x.globalAlpha = s[2]; x.setLineDash(s[3] || []); x.beginPath();
           P.forEach(function (q, i) { i ? x.lineTo(q.x, q.y) : x.moveTo(q.x, q.y); }); x.stroke();
         });
       });
+      x.setLineDash([]);
       x.globalAlpha = 1; x.font = '700 12px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
       pins.forEach(function (p) {
         var q = map.latLngToContainerPoint(p.at), w = Math.max(28, x.measureText(p.text).width + 18);
@@ -603,6 +634,7 @@
       var loc = n.geo ? '<span class="loc">' + esc(n.geo.label) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">' + esc(t('private')) + '</span>' : '<span class="dim">—</span>');
       var note = why(n); if (note) loc += '<div class="why">' + esc(note) + '</div>';
       if (!n.src && J[n.hop]) loc += '<div class="jump">' + esc(jumpText(J[n.hop])) + '</div>';
+      if (!n.src && n.cable) loc += '<div class="cable">' + cableText(n.cable, null, true) + ' <span class="m m-estimated" style="margin-left:2px">' + esc(t('m_estimated')) + '</span></div>';
       var was = !n.src && O[n.hop]; if (was && was.ip && n.ip && was.ip !== n.ip) addr += '<div class="was">' + esc(t('was_ip', { ip: was.ip })) + '</div>';
       if (!n.src && n.ip && n.public) loc += '<a class="wrong" href="' + esc(wrongUrl(d, n)) + '" target="_blank" rel="noopener" title="' + esc(t('wrong_title')) + '">' + esc(t('wrong')) + '</a>';
       var lat = n.src || n.avg == null ? '' : '<div class="lat"><span class="latbar"><i style="width:' + Math.max(3, Math.round(n.avg / maxAvg * 100)) + '%"></i></span><b>' + ms(n.avg) + '</b></div>';
@@ -726,7 +758,7 @@
 
   applyLang();
   fetch('api/info').then(function (r) { return r.json(); }).then(function (i) {
-    SRC.asn = i.asn || ''; SRC.label = i.label || ''; SRC.city = i.city || ''; SRC.you = i.you || '';
+    SRC.asn = i.asn || ''; SRC.label = i.label || ''; SRC.city = i.city || ''; SRC.you = i.you || ''; SRC.cables = !!i.cables;
     if (i.contact) CONTACT = /^[^\s@\/]+@[^\s@\/]+$/.test(i.contact) ? 'mailto:' + i.contact : /^https:\/\//.test(i.contact) ? i.contact : CONTACT;
     $('fam').hidden = !i.ipv6;
     applyLang();

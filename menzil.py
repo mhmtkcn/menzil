@@ -20,6 +20,7 @@ from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cities import CITIES, CODES  # noqa: E402
 import mmdb  # noqa: E402
+import cables  # noqa: E402
 
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
@@ -47,6 +48,10 @@ SAVE = os.environ.get("MENZIL_SAVE", "1") == "1"
 KEEP_DAYS = int(os.environ.get("MENZIL_KEEP_DAYS", "0"))  # 0 keeps saved traces forever
 RESULTS_DIR = os.path.join(DB_DIR, "results")
 RESULT_ID_RE = re.compile(r"^[a-z2-7]{10}$")
+# Submarine cable guesses use TeleGeography's map data, which is licensed for non-commercial
+# use only (CC BY-NC-SA 3.0), so they are off unless you turn them on.
+CABLES = os.environ.get("MENZIL_CABLES", "0") == "1"
+CABLE_FILE = os.path.join(DB_DIR, "cables.json")
 # Where people report misuse or problems with this instance: a URL or an email address.
 CONTACT = os.environ.get("MENZIL_CONTACT", "https://github.com/mhmtkcn/menzil/issues")
 CONFIDENT = ("exchange", "router name", "measured")
@@ -363,6 +368,24 @@ def keep_dbs_fresh():
         time.sleep(24 * 3600)
 
 
+cable_db = cables.Cables(CABLE_FILE)
+
+
+def keep_cables_fresh():
+    """Download the cable map if missing, then refresh it once a month."""
+    while True:
+        try:
+            age = time.time() - os.stat(CABLE_FILE).st_mtime
+        except OSError:
+            age = None
+        if age is None or age > 30 * 86400:
+            try:
+                cables.download(CABLE_FILE, UA)
+            except Exception:
+                pass
+        time.sleep(24 * 3600)
+
+
 def load_peeringdb():
     """Refresh internet exchange prefixes from PeeringDB once a day."""
     global ix_nets
@@ -600,8 +623,9 @@ class Locator:
     """Places the hops of one trace. RIPE IPmap is asked in the background as soon as a hop's
     name and timing are known, so most answers are in by the time mtr finishes."""
 
-    def __init__(self, src_pt):
-        self.src, self.jobs = src_pt, {}
+    def __init__(self, src_geo):
+        self.src_geo, self.jobs = src_geo, {}
+        self.src = (src_geo["lat"], src_geo["lon"]) if src_geo else None
 
     def ask(self, hops, named=None):
         for h in hops:
@@ -618,7 +642,13 @@ class Locator:
                     ipmaps[ip] = job.result(timeout=10)
             except Exception:
                 pass
-        return place_hops(hops, self.src, geolocate([h["ip"] for h in hops if h["public"]]), ipmaps)
+        hops = place_hops(hops, self.src, geolocate([h["ip"] for h in hops if h["public"]]), ipmaps)
+        if final and CABLES:
+            try:
+                cables.guess(hops, self.src_geo, cable_db.get())
+            except Exception:
+                pass                                     # a guess is never worth failing a trace for
+        return hops
 
 
 def source_ip(version=4):
@@ -671,7 +701,7 @@ class Handler(BaseHTTPRequestHandler):
             asn = (g.get("as") or "").split(" ")[0] if g else None
             you = visitor if is_public(visitor) else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
-                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you})
+                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you, "cables": CABLES})
         m = re.search(r"/api/r/([^/]*)$", path)
         if m:                                            # a saved trace never changes, so browsers may keep it
             r = load_result(m.group(1))
@@ -701,7 +731,7 @@ class Handler(BaseHTTPRequestHandler):
         if not slots.acquire(blocking=False):
             return self.fail(503, "busy", "The server is busy running other traces. Try again in a few seconds.")
         src, src_g = source_geo(6 if flag == "-6" else 4)
-        loc = Locator((src_g["lat"], src_g["lon"]) if src_g else None)
+        loc = Locator(src_g)
         result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "cycles": int(CYCLES)}
         live = (q.get("stream") or [""])[0] == "1"     # newline-delimited JSON: hops appear as they answer
         if live:
@@ -757,6 +787,8 @@ if __name__ == "__main__":
     threading.Thread(target=load_peeringdb, daemon=True).start()
     if DB_UPDATE:
         threading.Thread(target=keep_dbs_fresh, daemon=True).start()
+    if CABLES:
+        threading.Thread(target=keep_cables_fresh, daemon=True).start()
     if SAVE and KEEP_DAYS > 0:
         threading.Thread(target=prune_results, daemon=True).start()
     ThreadingHTTPServer(LISTEN, Handler).serve_forever()
