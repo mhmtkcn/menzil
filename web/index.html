@@ -402,11 +402,15 @@
   var CABLE_URL = 'https://www.submarinecablemap.com/submarine-cable/';
   function cableText(c, lng, html) {   // "Possibly via SAT-3 (Sesimbra, Portugal ↔ Melkbosstrand, South Africa) · Liquid ... is an owner · or WACS, ACE"
     var g = c.guesses[0], e = html ? esc : function (x) { return x; };
-    var name = html ? '<a href="' + esc(CABLE_URL + g.id) + '" target="_blank" rel="noopener">' + esc(g.name) + '</a>' : g.name;
-    var parts = [t('cable_via', { name: '\u0000' }, lng).split('\u0000').map(e).join(name) + ' (' + e(g.from) + ' ↔ ' + e(g.to) + ')'];
+    var legs = (g.via || [g]).map(function (v) {
+      var nm = html ? '<a href="' + esc(CABLE_URL + v.id) + '" target="_blank" rel="noopener">' + esc(v.name) + '</a>' : v.name;
+      return nm + ' (' + e(v.from) + ' ↔ ' + e(v.to) + ')';
+    }).join(' + ');
+    var parts = [t('cable_via', { name: '\u0000' }, lng).split('\u0000').map(e).join(legs)];
     if (g.named) parts.push(e(t('cable_named', null, lng)));
     else if (g.owner) parts.push(e(t('cable_owner', { owner: g.owner }, lng)));
     if (c.guesses.length > 1) parts.push(e(t('cable_or', { names: c.guesses.slice(1).map(function (x) { return x.name; }).join(', ') }, lng)));
+    if (c.land) parts.push(e(t('cable_land', null, lng)));
     return parts.join(' · ');
   }
   function netPath(d) {   // networks in the order the packets cross them

@@ -66,6 +66,24 @@ class Guess(unittest.TestCase):
         hops = [hop(1, 1.0, geo((25.76, -80.19), "US")), hop(2, 30.0, geo((39.04, -77.49), "US"))]   # Miami -> Ashburn
         self.assertNotIn("cable", cables.guess(hops, None, self.cs)[1])
 
+    def test_two_cables_when_no_single_one_fits(self):
+        dakar, dakar2 = (14.69, -17.44), (14.75, -17.35)      # two landing stations a few km apart
+        cs = [cable("north", "North", "", LISBON, dakar, bend=(30.0, -15.0)), cable("south", "South", "", dakar2, CAPE_TOWN, bend=(0.0, 0.0))]
+        hops = cables.guess([hop(1, 10.0, geo(LISBON, "PT")), hop(2, 160.0, geo(CAPE_TOWN, "ZA"))], None, cs)
+        g = hops[1]["cable"]["guesses"][0]
+        self.assertEqual([v["id"] for v in g["via"]], ["north", "south"])
+        self.assertEqual(g["name"], "North + South")
+        self.assertEqual(g["route"][0], [LISBON[0], LISBON[1]])
+        self.assertEqual(g["route"][-1], [CAPE_TOWN[0], CAPE_TOWN[1]])
+
+    def test_land_only_on_one_landmass(self):
+        cs = [cable("x", "X", "", (-23.96, -46.33), (-36.36, -56.72), bend=(-30.0, -49.0))]   # Santos -> Las Toninas
+        hops = cables.guess([hop(1, 100.0, geo((-23.55, -46.63), "BR")), hop(2, 125.0, geo((-34.6, -58.38), "AR"))], None, cs)
+        self.assertTrue(hops[1]["cable"]["land"])
+        cs = [cable("y", "Y", "", (26.35, -80.08), (10.96, -74.8), bend=(18.0, -76.0))]       # Boca Raton -> Barranquilla
+        hops = cables.guess([hop(1, 1.0, geo((25.76, -80.19), "US")), hop(2, 36.0, geo((10.96, -74.8), "CO"))], None, cs)
+        self.assertFalse(hops[1]["cable"]["land"])
+
     def test_org_words(self):
         self.assertEqual(cables.org_words("AS30844 Liquid Telecommunications Ltd"), {"liquid"})
         self.assertEqual(cables.org_words(None), set())

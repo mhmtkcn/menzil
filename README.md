@@ -59,9 +59,13 @@ Every hop on the page shows which method placed it.
   the sea, Menzil guesses the cable: one whose landing stations are near both
   hops and whose route (over land to a landing station, along the cable, over
   land again) fits in the measured latency. A cable owned by a network seen at
-  the jump, or named in a router name, ranks first. The best guess is drawn on
-  the map, dashed, with up to two runners-up. Traceroute never sees the cable
-  itself, so this is always labelled a guess.
+  the jump, or named in a router name, ranks first. Every crossing gets its
+  own guess (Miami → São Paulo, then São Paulo → Buenos Aires), and when no
+  single cable fits a jump, two cables meeting at nearby landing stations are
+  tried. Routers often answer a few ms late, so the check allows 8 ms of
+  slack. The best guess is drawn on the map, dashed, with up to two
+  runners-up, and the page says when a route over land would fit too.
+  Traceroute never sees the cable itself, so this is always labelled a guess.
 - **Networks on the way,** in order: `AS7195 EdgeUno → AS30844 Liquid → …`
 - **Trace to me.** One click traces from the server back to the visitor's
   own connection
