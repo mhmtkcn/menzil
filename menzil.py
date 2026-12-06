@@ -54,7 +54,7 @@ CONFIDENT = ("exchange", "router name", "measured")
 slots = threading.BoundedSemaphore(MAX_CONCURRENT)
 ipmap_cache, ipmap_lock = {}, threading.Lock()
 ix_nets = []             # [(ip_network, exchange name, city, country)] from PeeringDB
-pool = ThreadPoolExecutor(8)
+pool = ThreadPoolExecutor(16)     # RIPE IPmap lookups
 
 
 # ---------------------------------------------------------------- input and limits
@@ -262,8 +262,8 @@ def resolve(target, family=None):
 
 
 # ---------------------------------------------------------------- location sources
-def fetch_json(url, timeout=8, data=None):
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Content-Type": "application/json"})
+def fetch_json(url, timeout=8):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
 
@@ -295,6 +295,10 @@ class GeoDB:
 city_db, asn_db = GeoDB(CITY_DB), GeoDB(ASN_DB)
 
 
+def _en(x):
+    return ((x or {}).get("names") or {}).get("en")
+
+
 def geolocate(ips):
     """Registered location and network owner of each address, from the local databases."""
     out = {}
@@ -303,11 +307,10 @@ def geolocate(ips):
         loc = c.get("location") or {}
         if loc.get("latitude") is None and not a:
             continue
-        name = lambda x: ((x or {}).get("names") or {}).get("en")
         subs = c.get("subdivisions") or [{}]
         asn = a.get("autonomous_system_number")
-        out[ip] = {"country": name(c.get("country")), "countryCode": (c.get("country") or {}).get("iso_code"),
-                   "regionName": name(subs[0]), "city": name(c.get("city")),
+        out[ip] = {"country": _en(c.get("country")), "countryCode": (c.get("country") or {}).get("iso_code"),
+                   "regionName": _en(subs[0]), "city": _en(c.get("city")),
                    "lat": loc.get("latitude"), "lon": loc.get("longitude"),
                    "as": f"AS{asn} {a.get('autonomous_system_organization') or ''}".strip() if asn else None,
                    "org": a.get("autonomous_system_organization")}
@@ -432,6 +435,9 @@ def from_ipmap(ip):
         return None                                      # don't cache failures
     with ipmap_lock:
         ipmap_cache[ip] = (now, loc)
+        if len(ipmap_cache) > 50000:
+            for k in [k for k, v in ipmap_cache.items() if now - v[0] >= GEO_TTL]:
+                ipmap_cache.pop(k, None)
     return loc
 
 
@@ -460,6 +466,11 @@ def fits(cand, src, rtt):
     if not cand or src is None or rtt is None:
         return bool(cand)
     return km(src, (cand["lat"], cand["lon"])) <= rtt * KM_PER_MS_RTT + SLACK_KM
+
+
+def needs_ipmap(hop, src):
+    """False when PeeringDB or the router name already places the hop, so RIPE IPmap is not asked."""
+    return hop["public"] and not any(fits(c, src, hop.get("best")) for c in (from_exchange(hop["ip"]), from_router_name(hop["name"])) if c)
 
 
 def locate(hop, src, registered, ipmap):
@@ -531,7 +542,7 @@ def parse_mtr(report):
 
 
 def trace(ip, fam):
-    p = subprocess.run(["mtr", fam, "--json", "-b", "-z", "-c", CYCLES, "-m", "30", "--gracetime", "2", ip],
+    p = subprocess.run(["mtr", fam, "--json", "-b", "-z", "-c", CYCLES, "-m", "30", "--gracetime", "1", ip],
                        capture_output=True, text=True, timeout=90)
     if p.returncode != 0:
         raise RuntimeError("mtr failed")
@@ -620,10 +631,10 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             slots.release()
         src, src_g = source_geo(6 if flag == "-6" else 4)
-        pub = [h["ip"] for h in hops if h["public"]]
-        ipmaps = dict(zip(pub, pool.map(from_ipmap, pub)))
-        registered = geolocate(pub)
-        place_hops(hops, (src_g["lat"], src_g["lon"]) if src_g else None, registered, ipmaps)
+        src_pt = (src_g["lat"], src_g["lon"]) if src_g else None
+        ask = [h["ip"] for h in hops if needs_ipmap(h, src_pt)]
+        ipmaps = dict(zip(ask, pool.map(from_ipmap, ask)))
+        place_hops(hops, src_pt, geolocate([h["ip"] for h in hops if h["public"]]), ipmaps)
         result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "hops": hops,
                   "cycles": int(CYCLES), "time": int(time.time())}
         rid = save_result(result)
