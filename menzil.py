@@ -11,13 +11,14 @@ on a map.
 
 It listens on 127.0.0.1 by default; put nginx (or another proxy) in front.
 """
-import hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
+import gzip, hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cities import CITIES, CODES  # noqa: E402
+import mmdb  # noqa: E402
 
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
@@ -30,15 +31,22 @@ CACHE_TTL = int(os.environ.get("MENZIL_CACHE", "300"))         # seconds a resul
 POW_BITS = int(os.environ.get("MENZIL_POW_BITS", "16"))        # proof-of-work difficulty; 0 turns it off
 POW_TTL = 600
 GEO_TTL = 24 * 3600
+# Registered locations come from local MaxMind-format databases. By default Menzil keeps
+# DB-IP's free "Lite" databases (CC BY 4.0) in its state directory and refreshes them monthly.
+DB_DIR = os.environ.get("MENZIL_DB_DIR") or os.environ.get("STATE_DIRECTORY", "/var/lib/menzil").split(":")[0]
+CITY_DB = os.environ.get("MENZIL_CITY_DB") or os.path.join(DB_DIR, "dbip-city-lite.mmdb")
+ASN_DB = os.environ.get("MENZIL_ASN_DB") or os.path.join(DB_DIR, "dbip-asn-lite.mmdb")
+DB_UPDATE = os.environ.get("MENZIL_DB_UPDATE", "0" if os.environ.get("MENZIL_CITY_DB") else "1") == "1"
 KM_PER_MS_RTT = 100      # light in fiber covers ~200 km per ms one way, so ~100 km per ms of round trip
 SLACK_KM = 50
 HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\.?$")
 HOP_RE = re.compile(r"^(?P<name>.+?) \((?P<ip>[0-9a-fA-F:.]+)\)$")
 UA = "menzil (+https://github.com/mhmtkcn/menzil)"
+# Where people report misuse or problems with this instance: a URL or an email address.
+CONTACT = os.environ.get("MENZIL_CONTACT", "https://github.com/mhmtkcn/menzil/issues")
 CONFIDENT = ("exchange", "router name", "measured")
 
 slots = threading.BoundedSemaphore(MAX_CONCURRENT)
-geo_cache, geo_lock = {}, threading.Lock()
 ipmap_cache, ipmap_lock = {}, threading.Lock()
 ix_nets = []             # [(ip_network, exchange name, city, country)] from PeeringDB
 pool = ThreadPoolExecutor(8)
@@ -186,29 +194,89 @@ def fetch_json(url, timeout=8, data=None):
         return json.load(r)
 
 
-def geolocate(ips):
-    """Registered locations from ip-api.com (batch, cached for a day)."""
-    now = time.time()
-    out, need = {}, []
-    with geo_lock:
-        for ip in ips:
-            c = geo_cache.get(ip)
-            if c and now - c[0] < GEO_TTL:
-                out[ip] = c[1]
-            else:
-                need.append(ip)
-    if need:
+class GeoDB:
+    """Opens the databases lazily and reopens them when the files are replaced."""
+
+    def __init__(self, path):
+        self.path, self.reader, self.mtime, self.checked, self.lock = path, None, None, 0, threading.Lock()
+
+    def get(self, ip):
+        now = time.time()
+        with self.lock:
+            if now - self.checked > 60:
+                self.checked = now
+                try:
+                    m = os.stat(self.path).st_mtime
+                    if m != self.mtime:
+                        self.reader, self.mtime = mmdb.Reader(self.path), m
+                except (OSError, ValueError):
+                    self.reader, self.mtime = None, None
+            r = self.reader
         try:
-            for g in fetch_json("http://ip-api.com/batch?fields=status,query,country,countryCode,regionName,city,lat,lon,as,org",
-                                data=json.dumps(need[:100]).encode()):
-                if g.get("status") == "success":
-                    loc = {k: g.get(k) for k in ("country", "countryCode", "regionName", "city", "lat", "lon", "as", "org")}
-                    out[g["query"]] = loc
-                    with geo_lock:
-                        geo_cache[g["query"]] = (now, loc)
-        except Exception:
-            pass  # the map still works without registered locations
+            return r.get(ip) if r else None
+        except ValueError:
+            return None
+
+
+city_db, asn_db = GeoDB(CITY_DB), GeoDB(ASN_DB)
+
+
+def geolocate(ips):
+    """Registered location and network owner of each address, from the local databases."""
+    out = {}
+    for ip in ips:
+        c, a = city_db.get(ip) or {}, asn_db.get(ip) or {}
+        loc = c.get("location") or {}
+        if loc.get("latitude") is None and not a:
+            continue
+        name = lambda x: ((x or {}).get("names") or {}).get("en")
+        subs = c.get("subdivisions") or [{}]
+        asn = a.get("autonomous_system_number")
+        out[ip] = {"country": name(c.get("country")), "countryCode": (c.get("country") or {}).get("iso_code"),
+                   "regionName": name(subs[0]), "city": name(c.get("city")),
+                   "lat": loc.get("latitude"), "lon": loc.get("longitude"),
+                   "as": f"AS{asn} {a.get('autonomous_system_organization') or ''}".strip() if asn else None,
+                   "org": a.get("autonomous_system_organization")}
     return out
+
+
+def download_db(kind, dest):
+    """Fetch DB-IP's free Lite database for this month (or last month, early in a month)."""
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    now = time.gmtime()
+    months = [(now.tm_year, now.tm_mon), (now.tm_year - (now.tm_mon == 1), (now.tm_mon - 2) % 12 + 1)]
+    for y, m in months:
+        url = f"https://download.db-ip.com/free/dbip-{kind}-lite-{y}-{m:02d}.mmdb.gz"
+        tmp = dest + ".part"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=120) as r, gzip.GzipFile(fileobj=r) as z, open(tmp, "wb") as f:
+                while chunk := z.read(1 << 20):
+                    f.write(chunk)
+            mmdb.Reader(tmp).close()                     # make sure it opens before it replaces anything
+            os.replace(tmp, dest)
+            stamp = time.mktime((y, m, 1, 12, 0, 0, 0, 0, -1))
+            os.utime(dest, (stamp, stamp))               # file date = data month, so a late release is retried
+            return True
+        except Exception:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    return False
+
+
+def keep_dbs_fresh():
+    """Download the databases if missing, then refresh them once a month."""
+    while True:
+        for kind, path in (("city", CITY_DB), ("asn", ASN_DB)):
+            try:
+                stale = time.strftime("%Y-%m", time.gmtime(os.stat(path).st_mtime)) != time.strftime("%Y-%m", time.gmtime())
+            except OSError:
+                stale = True
+            if stale:
+                download_db(kind, path)
+        time.sleep(24 * 3600)
 
 
 def load_peeringdb():
@@ -298,7 +366,7 @@ def registered_candidate(reg):
         return None
     label = ", ".join(dict.fromkeys(x for x in (reg.get("city"), reg.get("regionName"), reg.get("countryCode")) if x))
     return {"label": label, "countryCode": reg.get("countryCode"), "lat": reg["lat"], "lon": reg["lon"],
-            "method": "registered", "detail": "ip-api.com"}
+            "method": "registered", "detail": "DB-IP"}
 
 
 def describe(cand):
@@ -405,10 +473,15 @@ def source_ip():
 def source_geo():
     ip = source_ip()
     g = geolocate([ip]).get(ip) if ip else None
-    if not g:
+    if not g or g.get("lat") is None:
         return ip, None
-    label = ", ".join(x for x in (g.get("city"), g.get("regionName"), g.get("countryCode")) if x)
-    return ip, {"label": label, "city": g.get("city"), "lat": g["lat"], "lon": g["lon"], "method": "server", "as": g.get("as")}
+    city, region = g.get("city"), g.get("regionName")
+    # Databases often name a suburb ("Coral Gables"); people know the metro area ("Miami").
+    near = min(CITIES.values(), key=lambda c: km((g["lat"], g["lon"]), (c[2], c[3])))
+    if km((g["lat"], g["lon"]), (near[2], near[3])) <= 40 and near[1] == g.get("countryCode"):
+        city, region = near[0].split(", ")[0], (near[0].split(", ") + [region])[1]
+    label = ", ".join(x for x in (city, region, g.get("countryCode")) if x)
+    return ip, {"label": label, "city": city, "lat": g["lat"], "lon": g["lon"], "method": "server", "as": g.get("as")}
 
 
 # ---------------------------------------------------------------- http
@@ -430,7 +503,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("/api/info"):
             ip, g = source_geo()
             asn = (g.get("as") or "").split(" ")[0] if g else None
-            return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None})
+            return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
+                                        "contact": CONTACT})
         client = network_of(self.headers.get("X-Real-IP") or self.client_address[0])
         if path.endswith("/api/challenge"):
             return self.send_json(200, pow_challenge(client))
@@ -473,4 +547,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=load_peeringdb, daemon=True).start()
+    if DB_UPDATE:
+        threading.Thread(target=keep_dbs_fresh, daemon=True).start()
     ThreadingHTTPServer(LISTEN, Handler).serve_forever()

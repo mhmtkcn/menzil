@@ -6,6 +6,9 @@ Wants=network-online.target
 [Service]
 ExecStart=/usr/bin/python3 -I /opt/menzil/menzil.py
 # Environment=MENZIL_PORT=8090 MENZIL_RATE=6 MENZIL_MAX_TRACES=3
+# Environment=MENZIL_CONTACT=noc@example.com
+# Location databases live here and are refreshed monthly
+StateDirectory=menzil
 Restart=on-failure
 DynamicUser=yes
 # mtr-packet needs raw sockets; that is the only extra right it gets
@@ -19,7 +22,7 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
-MemoryMax=256M
+MemoryMax=384M
 TasksMax=64
 
 [Install]

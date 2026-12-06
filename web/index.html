@@ -4,23 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Menzil · visual traceroute</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="Menzil · see where your packets actually go">
+<meta property="og:description" content="A visual traceroute: every hop on a map, placed by router names, exchange records, RIPE measurements and the speed of light.">
+<meta property="og:image" content="https://raw.githubusercontent.com/mhmtkcn/menzil/main/web/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="Menzil runs a traceroute from this server and shows every hop on a map, placed by router names, internet exchange records, RIPE IPmap measurements and the speed of light.">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=">
 <script>try{var t=localStorage.getItem('mtr-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 <style>
   :root {
-    --bg:#f4f7fb; --bg2:#eaf0f7; --panel:#ffffff; --panel2:#f6f9fc; --ink:#0f1b2b; --muted:#5c6b7e; --dim:#8a97a8; --line:#dfe6ee;
+    --sea:#c1cfd3; --bg:#f4f7fb; --bg2:#eaf0f7; --panel:#ffffff; --panel2:#f6f9fc; --ink:#0f1b2b; --muted:#5c6b7e; --dim:#8a97a8; --line:#dfe6ee;
     --accent:#2563eb; --accent2:#06b6d4; --accent-soft:rgba(37,99,235,.10); --ok:#16a34a; --warn:#dc2626; --amber:#b45309;
     --shadow:0 1px 2px rgba(15,27,43,.05), 0 8px 24px -12px rgba(15,27,43,.18);
     --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
   :root[data-theme="dark"] {
-    --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#6b7b91; --line:#1e2d45;
+    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#6b7b91; --line:#1e2d45;
     --accent:#4f8cff; --accent2:#22d3ee; --accent-soft:rgba(79,140,255,.14); --ok:#22c55e; --warn:#f87171; --amber:#fbbf24;
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-    --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#6b7b91; --line:#1e2d45;
+    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#6b7b91; --line:#1e2d45;
     --accent:#4f8cff; --accent2:#22d3ee; --accent-soft:rgba(79,140,255,.14); --ok:#22c55e; --warn:#f87171; --amber:#fbbf24;
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
   } }
@@ -85,7 +92,7 @@
   .iconbtn.done { border-color: var(--ok); color: var(--ok); }
 
   .mapcard { position: relative; overflow: hidden; }
-  #map { height: 520px; background: var(--bg2); }
+  #map { height: 520px; background: var(--sea); }  /* matches the restyled ocean, so a zoomed-out world has no grey bands */
   .maplegend { position: absolute; z-index: 500; left: 12px; bottom: 12px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; color: var(--muted); }
   .maplegend span { display: inline-flex; align-items: center; gap: 5px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
@@ -217,13 +224,13 @@
     <div class="card"><b><span class="m m-router" style="margin:0">router name</span></b>City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</div>
     <div class="card"><b><span class="m m-measured" style="margin:0">measured</span></b>Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</div>
     <div class="card"><b><span class="m m-estimated" style="margin:0">estimated</span></b>Answers as fast as an earlier hop, so it sits beside it.</div>
-    <div class="card"><b><span class="m m-registered" style="margin:0">registered</span></b>Only the IP registration (<a href="https://ip-api.com/">ip-api.com</a>) is known. Least reliable.</div>
+    <div class="card"><b><span class="m m-registered" style="margin:0">registered</span></b>Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</div>
   </section>
-  <footer>Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Results are reused for 5 minutes, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</footer>
+  <footer>Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Results are reused for 5 minutes, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. <a href="https://db-ip.com">IP Geolocation by DB-IP</a>. Misuse or a problem with a trace? <a id="contact" href="https://github.com/mhmtkcn/menzil/issues">Contact the operator</a>.</footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="vendor/leaflet/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="></script>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
@@ -450,7 +457,7 @@
         var d = x.j; d.when = new Date(Date.now() - (d.age || 0) * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
         setStatus('Done: ' + d.hops.length + ' hops to ' + d.target + (d.cached ? ', from a trace ' + (d.age < 60 ? d.age + ' s' : Math.round(d.age / 60) + ' min') + ' ago' : '') + '. Copy the report, share the link, or trace another host.');
         render(d); remember(d.target);
-        $('summary').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
       })
       .catch(function (e) { setStatus(e.message || 'Could not reach the trace service.', true); })
       .then(function () { progress(false); go.disabled = false; prepare(); });
@@ -461,6 +468,7 @@
   });
   fetch('api/info').then(function (r) { return r.json(); }).then(function (i) {
     SRC.asn = i.asn || ''; SRC.label = i.label || '';
+    if (i.contact) $('contact').href = /^[^\s@\/]+@[^\s@\/]+$/.test(i.contact) ? 'mailto:' + i.contact : /^https:\/\//.test(i.contact) ? i.contact : $('contact').href;
     if (i.city) document.querySelectorAll('[data-src-city]').forEach(function (el) { el.textContent = i.city; });
     if (i.city || i.asn) document.querySelectorAll('[data-src]').forEach(function (el) { el.textContent = [i.city, i.asn].filter(Boolean).join(' · '); });
   }).catch(function () {});

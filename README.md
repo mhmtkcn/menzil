@@ -2,10 +2,15 @@
 
 A visual traceroute. Type a hostname or IP address, and Menzil runs `mtr`
 from your server and draws every hop on a map, with the evidence for where
-each one is. One Python file and one HTML page, no dependencies outside the
-Python standard library and `mtr`.
+each one is. A few Python files and one HTML page, no dependencies outside
+the Python standard library and `mtr`.
 
 Try it at <https://miami.akcin.net/mtr/>.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img alt="A trace from Miami to www.gov.za: Ashburn, New York and London on the way to Cape Town and Johannesburg, with every hop on the map and the hop table below" src="docs/screenshot.png">
+</picture>
 
 *Menzil* is Turkish for a stage of a journey, the stop where a caravan rests
 for the night. Each hop is a menzil. It is a sibling of
@@ -27,7 +32,8 @@ passes a physics check:
    120 cities by their airport, CLLI and common operator codes.
 3. **Measurements.** RIPE IPmap locates addresses by pinging them from RIPE
    Atlas probes around the world.
-4. **Registration.** The registered location, as a last resort.
+4. **Registration.** The registered location, from a local copy of DB-IP's
+   free database, as a last resort.
 
 **Speed-of-light check.** Light in fiber covers about 100 km per
 millisecond of round trip. A hop that answers in 5 ms cannot be more than
@@ -96,10 +102,18 @@ On Debian or Ubuntu:
 
     apt install mtr-tiny python3
     mkdir -p /opt/menzil /var/www/menzil
-    cp menzil.py cities.py /opt/menzil/
-    cp web/index.html /var/www/menzil/
-    cp menzil.service /etc/systemd/system/
+    cp menzil.py mmdb.py cities.py /opt/menzil/
+    cp -r web/. /var/www/menzil/
+    cp menzil.service /etc/systemd/system/     # set MENZIL_CONTACT
     systemctl enable --now menzil
+
+On first start Menzil downloads DB-IP's free city and ASN databases
+(about 135 MB unpacked) into `/var/lib/menzil` and refreshes them monthly.
+Until they arrive, hops are placed without registration data.
+
+Link previews (in chat apps and social sites) use this project's image,
+`web/og.png`, from GitHub. Point the `og:image` tag in `web/index.html` at
+your own copy if you prefer.
 
 Then put a web server in front. `nginx.conf.example` serves the page at
 `/mtr/` and forwards `/mtr/api` to Menzil. The page uses relative paths,
@@ -120,6 +134,14 @@ Environment variables, set in the systemd unit:
     MENZIL_CACHE        seconds a result is reused for the same target (default 300)
     MENZIL_POW_BITS     browser check difficulty; each bit doubles the work,
                         0 turns it off (default 16)
+    MENZIL_CONTACT      where people report misuse of your instance: a URL
+                        or an email address, linked in the page footer
+                        (default: this project's GitHub issues)
+    MENZIL_DB_DIR       where the downloaded databases live (default /var/lib/menzil)
+    MENZIL_CITY_DB      use your own city database instead, in MaxMind format
+    MENZIL_ASN_DB       ... and ASN database (for example MaxMind GeoLite2)
+    MENZIL_DB_UPDATE    1 to download and refresh DB-IP's databases; defaults
+                        to 0 when MENZIL_CITY_DB is set
 
 ## API
 
@@ -132,27 +154,30 @@ zero bits. Saved results don't need a solved puzzle.
 
 ## Test
 
-    python3 -m unittest -v
+    python3 -m unittest discover -v -s tests
 
 Offline tests for router-name parsing, the speed-of-light check, input
-checks, `mtr` output parsing, hop placement, the browser check, the limits
-and the result cache.
+checks, `mtr` output parsing, hop placement, the browser check, the limits,
+the result cache and the database reader. They run on every push.
 
 ## Data sources
 
-Menzil queries these services while it runs. Check their terms for your use:
-
 - [PeeringDB](https://www.peeringdb.com/) for exchange prefixes and cities,
   loaded at start
-- [RIPE IPmap](https://ipmap.ripe.net/) for measured locations
-- [ip-api.com](https://ip-api.com/) for registered locations and AS names.
-  The free tier is for non-commercial use and only over HTTP. For
-  commercial use, get a key or replace `geolocate()` with another source.
+- [RIPE IPmap](https://ipmap.ripe.net/) for measured locations, queried per
+  hop, so it sees the addresses of routers on traced paths (not visitors)
+- [DB-IP](https://db-ip.com) IP to City Lite and IP to ASN Lite for
+  registered locations and network names. They are kept on your server, so
+  lookups don't leave it. Free for any use, including commercial, under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the page
+  footer carries the required credit.
 - [OpenStreetMap](https://www.openstreetmap.org/) map tiles, under the
   [tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
   Heavy use needs your own tile server.
-- [Leaflet](https://leafletjs.com/) from unpkg, pinned with an integrity hash
+- [Leaflet](https://leafletjs.com/) 1.9.4, included in `web/vendor/`
+  (BSD 2-Clause), so visitors' browsers only talk to your server and the
+  map tiles
 
 ## License
 
-BSD 3-Clause. See LICENSE.
+BSD 3-Clause. See LICENSE. Security reports: see SECURITY.md.
