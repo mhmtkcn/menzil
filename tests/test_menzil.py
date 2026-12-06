@@ -150,12 +150,12 @@ class Limits(unittest.TestCase):
     def test_client_limit(self):
         for i in range(menzil.RATE):
             self.assertIsNone(menzil.check_limits("c", f"t{i}"))
-        self.assertIn("your network", menzil.check_limits("c", "t-new"))
+        self.assertEqual(menzil.check_limits("c", "t-new")[0], "limit_you")
 
     def test_target_limit(self):
         for i in range(menzil.TARGET_RATE):
             self.assertIsNone(menzil.check_limits(f"c{i}", "victim"))
-        self.assertIn("That network", menzil.check_limits("someone-else", "victim"))
+        self.assertEqual(menzil.check_limits("someone-else", "victim")[0], "limit_target")
 
     def test_refused_trace_does_not_count(self):
         for i in range(menzil.TARGET_RATE):
@@ -174,6 +174,59 @@ class Cache(unittest.TestCase):
         self.assertIsNotNone(menzil.cached("192.0.2.9"))
         menzil.cache["192.0.2.9"] = (menzil.time.time() - menzil.CACHE_TTL - 1, {})
         self.assertIsNone(menzil.cached("192.0.2.9"))
+
+
+class Families(unittest.TestCase):
+    def test_literal_must_match(self):
+        self.assertEqual(menzil.resolve("1.1.1.1", 4)[1], "-4")
+        with self.assertRaises(menzil.InputError) as e:
+            menzil.resolve("1.1.1.1", 6)
+        self.assertEqual(e.exception.code, "wrong_family")
+
+    def test_codes(self):
+        for target, code in (("10.0.0.1", "not_public"), ("a;b", "bad_host")):
+            with self.assertRaises(menzil.InputError) as e:
+                menzil.resolve(target)
+            self.assertEqual(e.exception.code, code)
+
+
+class SavedResults(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.old = menzil.RESULTS_DIR, menzil.KEEP_DAYS
+        menzil.RESULTS_DIR, menzil.KEEP_DAYS = self.dir, 30
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir)
+        menzil.RESULTS_DIR, menzil.KEEP_DAYS = self.old
+
+    def test_save_and_load(self):
+        rid = menzil.save_result({"target": "example.com", "hops": []})
+        self.assertRegex(rid, r"^[a-z2-7]{10}$")
+        self.assertEqual(menzil.load_result(rid)["target"], "example.com")
+        self.assertEqual(menzil.load_result(rid)["id"], rid)
+
+    def test_bad_ids(self):
+        for rid in ("", "../../etc/x", "ABCDEFGHIJ", "abc", "abcdefghij/"):
+            self.assertIsNone(menzil.load_result(rid), rid)
+        self.assertIsNone(menzil.load_result("aaaaaaaaaa"))    # well formed but missing
+
+    def test_off(self):
+        menzil.KEEP_DAYS = 0
+        self.assertIsNone(menzil.save_result({"hops": []}))
+
+
+class Explanations(unittest.TestCase):
+    def test_structured_reasons(self):
+        reg = {"8.8.8.8": {"city": "Mountain View", "countryCode": "US", "lat": 37.4, "lon": -122.1}}
+        h = menzil.place_hops([hop(1, "8.8.8.8", best=1.0)], MIAMI, reg, {})[0]
+        self.assertEqual(h["why"]["kind"], "too_far")
+        self.assertEqual(h["why"]["method"], "registered")
+        reg = {"9.9.9.9": {"city": "Berkeley", "countryCode": "US", "lat": 37.87, "lon": -122.27}}
+        out = menzil.place_hops([hop(1, "8.8.4.4", "be2.mia1.example.net", 1.0), hop(2, "9.9.9.9", None, 1.5)], MIAMI, reg, {})
+        self.assertEqual(out[1]["why"], {"kind": "timing", "hop": 1, "method": None, "label": None})
 
 
 if __name__ == "__main__":

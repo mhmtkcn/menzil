@@ -159,27 +159,42 @@
 
   @media (max-width: 900px) { .summary { grid-template-columns: 1fr 1fr; } .summary > div:nth-child(odd) { border-left: 0; } .summary > div:nth-child(n+3) { border-top: 1px solid var(--line); } .summary .target { grid-column: 1 / -1; border-left: 0; } .how { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 640px) { #map { height: 360px; } .hide-sm { display: none; } .latbar { display: none; } .go kbd { display: none; } .search input { font-size: 16px; } .cp { opacity: 1; } }
+  .langsel { appearance: none; -webkit-appearance: none; padding: 0 12px; cursor: pointer; font-family: var(--mono); }
+  .fam { display: flex; flex: none; align-self: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .fam[hidden] { display: none; }
+  .fam button { border: 0; background: transparent; color: var(--muted); font: 600 12px var(--mono); padding: 7px 10px; cursor: pointer; }
+  .fam button + button { border-left: 1px solid var(--line); }
+  .fam button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); }
+  .wrong { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--dim); opacity: 0; transition: opacity .15s; }
+  tr:hover .wrong, .wrong:focus { opacity: 1; } .wrong:hover { color: var(--accent); }
+  @media (max-width: 640px) { .wrong { opacity: 1; } .fam button { padding: 7px 7px; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="bar">
-    <div class="brand"><a href="./"><b>Menzil</b></a> · visual traceroute</div>
+    <div class="brand"><a href="./"><b>Menzil</b></a> · <span data-t="brand">visual traceroute</span></div>
     <div class="spacer"></div>
-    <a class="iconbtn" href="https://github.com/mhmtkcn/menzil" rel="noopener"><svg viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg><span>Source</span></a>
-    <button class="iconbtn" id="theme" type="button" aria-label="Switch light or dark mode"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Theme</span></button>
+    <select class="iconbtn langsel" id="lang" aria-label="Language" data-t-aria="lang_aria">
+      <option value="en">EN</option><option value="tr">TR</option><option value="es">ES</option><option value="pt">PT</option>
+    </select>
+    <a class="iconbtn" href="https://github.com/mhmtkcn/menzil" rel="noopener"><svg viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg><span data-t="source">Source</span></a>
+    <button class="iconbtn" id="theme" type="button" aria-label="Switch light or dark mode" data-t-aria="theme_aria"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span data-t="theme">Theme</span></button>
   </div>
 
   <section class="hero">
-    <span class="eyebrow"><i></i>Live from <span data-src>this server</span></span>
-    <h1>See where your packets <span>actually go</span>.</h1>
-    <p class="sub">Type a hostname or IP. We run <code>mtr</code> from <span data-src-city>this server</span> and put every hop on the map, located by router names, internet exchange records, RIPE IPmap measurements and the speed of light.</p>
+    <span class="eyebrow"><i></i><span id="live">Live from this server</span></span>
+    <h1 data-t-html="h1">See where your packets <span>actually go</span>.</h1>
+    <p class="sub" id="sub">Type a hostname or IP. We run <code>mtr</code> from this server and put every hop on the map, located by router names, internet exchange records, RIPE IPmap measurements and the speed of light.</p>
     <form class="search" id="f" autocomplete="off">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="host" name="host" placeholder="example.com or 8.8.8.8" aria-label="Hostname or IP address" maxlength="253" required spellcheck="false" autocapitalize="off" autocorrect="off">
-      <button class="go" id="go" type="submit">Trace <kbd>↵</kbd></button>
+      <input id="host" name="host" placeholder="example.com or 8.8.8.8" data-t-ph="placeholder" aria-label="Hostname or IP address" data-t-aria="host_aria" maxlength="253" required spellcheck="false" autocapitalize="off" autocorrect="off">
+      <div class="fam" id="fam" role="radiogroup" aria-label="IP version" data-t-aria="fam_aria" hidden>
+        <button type="button" role="radio" data-fam="" aria-checked="true" data-t="auto">Auto</button><button type="button" role="radio" data-fam="4" aria-checked="false">IPv4</button><button type="button" role="radio" data-fam="6" aria-checked="false">IPv6</button>
+      </div>
+      <button class="go" id="go" type="submit"><span data-t="trace">Trace</span> <kbd>↵</kbd></button>
     </form>
-    <div class="chips" id="chips"><span>Try:</span></div>
+    <div class="chips" id="chips"></div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
     <div class="prog" id="prog" aria-hidden="true"><i></i></div>
   </section>
@@ -188,73 +203,124 @@
     <div class="card summary" id="summary"></div>
 
     <div class="toolbar">
-      <span class="label">Share:</span>
-      <button class="iconbtn primary" type="button" data-act="text"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span>Copy as text</span></button>
-      <button class="iconbtn" type="button" data-act="md"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Copy as Markdown</span></button>
-      <button class="iconbtn" type="button" data-act="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span>Copy link</span></button>
-      <button class="iconbtn" type="button" data-act="json"><svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span>Copy JSON</span></button>
-      <button class="iconbtn" type="button" data-act="download"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span>Download .txt</span></button>
+      <span class="label" data-t="share">Share:</span>
+      <button class="iconbtn primary" type="button" data-act="text"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span data-t="copy_text">Copy as text</span></button>
+      <button class="iconbtn" type="button" data-act="md"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span data-t="copy_md">Copy as Markdown</span></button>
+      <button class="iconbtn" type="button" data-act="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span data-t="copy_link">Copy link</span></button>
+      <button class="iconbtn" type="button" data-act="json"><svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span data-t="copy_json">Copy JSON</span></button>
+      <button class="iconbtn" type="button" data-act="download"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-t="download">Download .txt</span></button>
       <div class="spacer"></div>
-      <button class="iconbtn" type="button" data-act="again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Run again</span></button>
+      <button class="iconbtn" type="button" data-act="again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span data-t="again">Run again</span></button>
     </div>
 
     <div class="card mapcard">
       <div id="map"></div>
-      <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span data-src-city>Start</span></span><span><i class="dot" style="background:var(--accent)"></i>hop</span><span><i class="dot" style="background:var(--warn)"></i>destination</span><span><i class="dot" style="border:2px dashed var(--accent)"></i>best guess</span></div>
+      <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span></div>
     </div>
 
     <div class="card hops">
-      <div class="hops-head"><h2>Hops</h2><span class="note">Click a row to find it on the map · hover an address to copy it</span></div>
+      <div class="hops-head"><h2 data-t="hops">Hops</h2><span class="note" data-t="hops_note">Click a row to find it on the map · hover an address to copy it</span></div>
       <div style="overflow-x:auto">
         <table>
-          <thead><tr><th>#</th><th>Address</th><th>Location</th><th class="hide-sm">Network</th><th class="num">Loss</th><th class="num">Avg latency</th><th class="num hide-sm">Best / worst</th></tr></thead>
+          <thead><tr><th>#</th><th data-t="th_address">Address</th><th data-t="th_location">Location</th><th class="hide-sm" data-t="th_network">Network</th><th class="num" data-t="th_loss">Loss</th><th class="num" data-t="th_avg">Avg latency</th><th class="num hide-sm" data-t="th_bw">Best / worst</th></tr></thead>
           <tbody id="tbody"></tbody>
         </table>
       </div>
     </div>
 
     <details class="card report" id="report">
-      <summary>Plain-text report <span class="hint">ready to paste into a ticket, chat or email</span></summary>
+      <summary><span data-t="report">Plain-text report</span> <span class="hint" data-t="report_hint">ready to paste into a ticket, chat or email</span></summary>
       <pre id="txt"></pre>
     </details>
   </div>
 
   <section class="how" aria-label="How each location was found">
-    <div class="card"><b><span class="m m-exchange" style="margin:0">exchange</span></b>Address belongs to an internet exchange in <a href="https://www.peeringdb.com/">PeeringDB</a>.</div>
-    <div class="card"><b><span class="m m-router" style="margin:0">router name</span></b>City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</div>
-    <div class="card"><b><span class="m m-measured" style="margin:0">measured</span></b>Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</div>
-    <div class="card"><b><span class="m m-estimated" style="margin:0">estimated</span></b>Answers as fast as an earlier hop, so it sits beside it.</div>
-    <div class="card"><b><span class="m m-registered" style="margin:0">registered</span></b>Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</div>
+    <div class="card"><b><span class="m m-exchange" style="margin:0" data-t="m_exchange">exchange</span></b><span data-t-html="how_exchange">Address belongs to an internet exchange in <a href="https://www.peeringdb.com/">PeeringDB</a>.</span></div>
+    <div class="card"><b><span class="m m-router" style="margin:0" data-t="m_router">router name</span></b><span data-t-html="how_router">City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</span></div>
+    <div class="card"><b><span class="m m-measured" style="margin:0" data-t="m_measured">measured</span></b><span data-t-html="how_measured">Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</span></div>
+    <div class="card"><b><span class="m m-estimated" style="margin:0" data-t="m_estimated">estimated</span></b><span data-t-html="how_estimated">Answers as fast as an earlier hop, so it sits beside it.</span></div>
+    <div class="card"><b><span class="m m-registered" style="margin:0" data-t="m_registered">registered</span></b><span data-t-html="how_registered">Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</span></div>
   </section>
-  <footer>Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Results are reused for 5 minutes, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. <a href="https://db-ip.com">IP Geolocation by DB-IP</a>. Misuse or a problem with a trace? <a id="contact" href="https://github.com/mhmtkcn/menzil/issues">Contact the operator</a>.</footer>
+  <footer data-t-html="footer">Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Results are reused for 5 minutes, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. <a href="https://db-ip.com">IP Geolocation by DB-IP</a>. Misuse or a problem with a trace? <a class="contact" href="https://github.com/mhmtkcn/menzil/issues">Contact the operator</a>.</footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="vendor/leaflet/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="></script>
+<script src="i18n.js"></script>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var root = document.documentElement;
   var f = $('f'), host = $('host'), go = $('go'), statusEl = $('status'), prog = $('prog'), results = $('results');
   var last = null, map = null, tiles = null, layer = null, markersByHop = {};
+  var ISSUES = 'https://github.com/mhmtkcn/menzil/issues/new';
+  var SRC = { label: '', asn: '', city: '' }, CONTACT = 'https://github.com/mhmtkcn/menzil/issues', fam = '';
+
+  /* ---------- language ---------- */
+  var STR = window.MENZIL_STRINGS, LANGS = ['en', 'tr', 'es', 'pt'];
+  function pickLang() {
+    var q = new URLSearchParams(location.search).get('lang'), saved = null;
+    try { saved = localStorage.getItem('menzil-lang'); } catch (e) {}
+    var want = [q, saved].concat(navigator.languages || [navigator.language || '']);
+    for (var i = 0; i < want.length; i++) { var l = (want[i] || '').slice(0, 2).toLowerCase(); if (LANGS.indexOf(l) >= 0) return l; }
+    return 'en';
+  }
+  var lang = pickLang();
+  function t(key, vars) {
+    var s = (STR[lang] && STR[lang][key] != null) ? STR[lang][key] : STR.en[key];
+    if (s == null) return key;
+    return s.replace(/\{(\w+)\}/g, function (_, k) { return vars && vars[k] != null ? vars[k] : ''; });
+  }
+  function applyLang() {
+    root.lang = lang; $('lang').value = lang;
+    document.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = t(el.getAttribute('data-t')); });
+    document.querySelectorAll('[data-t-html]').forEach(function (el) { el.innerHTML = t(el.getAttribute('data-t-html')); });
+    document.querySelectorAll('[data-t-ph]').forEach(function (el) { el.placeholder = t(el.getAttribute('data-t-ph')); });
+    document.querySelectorAll('[data-t-aria]').forEach(function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-t-aria'))); });
+    document.querySelectorAll('footer a.contact').forEach(function (a) { a.href = CONTACT; });
+    var place = [SRC.city, SRC.asn].filter(Boolean).join(' · ') || t('this_server');
+    $('live').textContent = t('live', { place: place });
+    $('sub').innerHTML = t('sub', { from: SRC.city ? t('from_city', { city: esc(SRC.city) }) : t('from_server') });
+    $('legend-start').textContent = SRC.city || t('start');
+    drawChips();
+    if (last) { render(last, true); }
+  }
+  $('lang').addEventListener('change', function () {
+    lang = this.value; try { localStorage.setItem('menzil-lang', lang); } catch (e) {}
+    applyLang();
+  });
 
   /* ---------- helpers ---------- */
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function ms(v) { return v == null ? '' : (v < 10 ? v.toFixed(2) : v.toFixed(1)); }
   function isDark() { return (root.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark'; }
-  var METHOD = { exchange: 'exchange', 'router name': 'router name', measured: 'measured', estimated: 'estimated', registered: 'registered', server: 'start' };
-  function methodTag(g) { if (!g || !g.method) return ''; return '<span class="m m-' + g.method.split(' ')[0] + '" title="' + esc(g.detail || '') + '">' + esc(METHOD[g.method] || g.method) + '</span>'; }
+  var MKEY = { exchange: 'm_exchange', 'router name': 'm_router', measured: 'm_measured', estimated: 'm_estimated', registered: 'm_registered', server: 'm_start' };
+  var EN_METHOD = { exchange: 'exchange', 'router name': 'router name', measured: 'measured', estimated: 'estimated', registered: 'registered', server: 'start' };
+  function methodTag(g) { if (!g || !g.method) return ''; return '<span class="m m-' + g.method.split(' ')[0] + '" title="' + esc(g.detail || '') + '">' + esc(MKEY[g.method] ? t(MKEY[g.method]) : g.method) + '</span>'; }
   function weak(g) { return g && (g.method === 'estimated' || g.method === 'registered'); }
-  function setStatus(t, err) { statusEl.textContent = t; statusEl.className = 'status' + (err ? ' err' : ''); }
-  function toast(t) { var el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 1600); }
-  function shareUrl(t) { return location.origin + location.pathname + '?host=' + encodeURIComponent(t); }
-  var SRC = { label: '', asn: '' };
+  function setStatus(s, err) { statusEl.textContent = s; statusEl.className = 'status' + (err ? ' err' : ''); }
+  function toast(s) { var el = $('toast'); el.textContent = s; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 1600); }
+  function base() { return location.origin + location.pathname; }
+  function hostUrl(target, fm) { return base() + '?host=' + encodeURIComponent(target) + (fm ? '&fam=' + fm : ''); }
+  function shareUrl(d) { return d.id ? base() + '?r=' + d.id : hostUrl(d.target, d.fam); }
+  function utc(sec) { return new Date(sec * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'; }
+  function localTime(sec) { try { return new Date(sec * 1000).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return utc(sec); } }
+  function ago(s) { return s < 60 ? t('sec', { n: s }) : t('min', { n: Math.round(s / 60) }); }
   function km(a, b) { var r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r; var h = Math.pow(Math.sin(dLa / 2), 2) + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.pow(Math.sin(dLo / 2), 2); return 12742 * Math.asin(Math.sqrt(h)); }
   function copy(text, label) {
-    function ok() { toast(label || 'Copied'); }
+    function ok() { toast(label || t('copied')); }
     if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(ok, fallback); } else { fallback(); }
-    function fallback() { var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (e) { toast('Copy failed: select the text instead'); } ta.remove(); }
+    function fallback() { var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (e) { toast(t('copy_failed')); } ta.remove(); }
   }
+  function why(n) {   // the server explains odd placements; say it in the visitor's language
+    var w = n.why; if (!w) return n.note || '';
+    var key = { registered: 'why_registered', measured: 'why_measured', 'router name': 'why_router', exchange: 'why_exchange' }[w.method];
+    var was = key ? t(key, { label: w.label }) : '';
+    if (w.kind === 'too_far') return t('too_far', { was: was, rtt: w.rtt });
+    if (w.kind === 'timing') return was ? t('timing_was', { was: was, n: w.hop }) : t('timing', { n: w.hop });
+    return n.note || '';
+  }
+  function errText(j, fm) { return j && j.code && STR.en['e_' + j.code] ? t('e_' + j.code, { f: fm || '' }) : (j && j.error) || t('e_unexpected'); }
 
   /* ---------- theme ---------- */
   function setTiles() {
@@ -270,29 +336,33 @@
     setTiles(); if (last) drawMap(last);
   });
 
+  /* ---------- IP version ---------- */
+  function setFam(v) {
+    fam = v || '';
+    document.querySelectorAll('#fam button').forEach(function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-fam') === fam)); });
+  }
+  $('fam').addEventListener('click', function (e) { var b = e.target.closest('button[data-fam]'); if (b) { setFam(b.getAttribute('data-fam')); host.focus(); } });
+
   /* ---------- example + recent chips ---------- */
   var EXAMPLES = ['google.com', '8.8.8.8', 'bbc.co.uk', 'edgeuno.com', 'uol.com.br'];
   function recent() { try { return JSON.parse(localStorage.getItem('mtr-recent') || '[]'); } catch (e) { return []; } }
-  function remember(t) { var r = recent().filter(function (x) { return x !== t; }); r.unshift(t); try { localStorage.setItem('mtr-recent', JSON.stringify(r.slice(0, 5))); } catch (e) {} drawChips(); }
+  function remember(s) { var r = recent().filter(function (x) { return x !== s; }); r.unshift(s); try { localStorage.setItem('mtr-recent', JSON.stringify(r.slice(0, 5))); } catch (e) {} drawChips(); }
+  function chip(s, isRecent) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (isRecent ? ' recent' : ''); b.textContent = s;
+    b.addEventListener('click', function () { host.value = s; start(s); }); return b;
+  }
   function drawChips() {
     var c = $('chips'), r = recent();
-    c.innerHTML = '<span>' + (r.length ? 'Recent:' : 'Try:') + '</span>';
-    (r.length ? r : EXAMPLES).forEach(function (t) {
-      var b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (r.length ? ' recent' : ''); b.textContent = t;
-      b.addEventListener('click', function () { host.value = t; start(t); }); c.appendChild(b);
-    });
-    if (r.length) EXAMPLES.filter(function (t) { return r.indexOf(t) < 0; }).slice(0, 3).forEach(function (t) {
-      var b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = t;
-      b.addEventListener('click', function () { host.value = t; start(t); }); c.appendChild(b);
-    });
+    c.innerHTML = '<span>' + esc(r.length ? t('recent') : t('try')) + '</span>';
+    (r.length ? r : EXAMPLES).forEach(function (s) { c.appendChild(chip(s, r.length)); });
+    if (r.length) EXAMPLES.filter(function (s) { return r.indexOf(s) < 0; }).slice(0, 3).forEach(function (s) { c.appendChild(chip(s, false)); });
   }
-  drawChips();
 
-  /* ---------- text / markdown report ---------- */
+  /* ---------- text / markdown report (English, the common language of network tickets) ---------- */
   function rows(d) {
     return d.hops.map(function (h) {
       return { hop: String(h.hop), ip: h.ip || '???', name: h.name || '', loss: h.loss != null ? h.loss.toFixed(0) + '%' : '', avg: ms(h.avg), best: ms(h.best), worst: ms(h.worst),
-        asn: h.asn || '', loc: h.geo ? h.geo.label + ' (' + (METHOD[h.geo.method] || h.geo.method) + ')' : (h.ip ? (h.public === false ? 'private address' : 'unknown') : 'no reply') };
+        asn: h.asn || '', loc: h.geo ? h.geo.label + ' (' + (EN_METHOD[h.geo.method] || h.geo.method) + ')' : (h.ip ? (h.public === false ? 'private address' : 'unknown') : 'no reply') };
     });
   }
   function textReport(d) {
@@ -302,12 +372,12 @@
     var src = d.source.geo ? d.source.geo.label : location.host;
     return ['Menzil traceroute to ' + d.target + (d.target !== d.ip ? ' (' + d.ip + ')' : ''),
       'From ' + (d.source.ip || location.host) + ', ' + src + ' · ' + d.when + ' · ' + d.cycles + ' probes per hop · times in ms',
-      shareUrl(d.target), '',
+      shareUrl(d), '',
       line(function (c) { return c[1]; })].concat(R.map(function (r) { return line(function (c) { return r[c[0]]; }); })).join('\n');
   }
   function mdReport(d) {
     var R = rows(d);
-    return ['**Traceroute to `' + d.target + '`**' + (d.target !== d.ip ? ' (`' + d.ip + '`)' : '') + ' from ' + (d.source.geo ? d.source.geo.label : location.host) + (SRC.asn ? ', ' + SRC.asn : '') + ' · ' + d.when + ' · [open map](' + shareUrl(d.target) + ')', '',
+    return ['**Traceroute to `' + d.target + '`**' + (d.target !== d.ip ? ' (`' + d.ip + '`)' : '') + ' from ' + (d.source.geo ? d.source.geo.label : location.host) + (SRC.asn ? ', ' + SRC.asn : '') + ' · ' + d.when + ' · [open map](' + shareUrl(d) + ')', '',
       '| # | Address | Host | Loss | Avg ms | Best / worst | ASN | Location |', '|--:|---|---|--:|--:|--:|---|---|']
       .concat(R.map(function (r) { return '| ' + [r.hop, '`' + r.ip + '`', r.name ? '`' + r.name + '`' : '', r.loss, r.avg, r.best ? r.best + ' / ' + r.worst : '', r.asn, r.loc].join(' | ') + ' |'; })).join('\n');
   }
@@ -316,11 +386,11 @@
   document.querySelector('.toolbar').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-act]'); if (!b || !last) return;
     var a = b.getAttribute('data-act');
-    if (a === 'text') copy(textReport(last), 'Report copied as text');
-    else if (a === 'md') copy(mdReport(last), 'Report copied as Markdown');
-    else if (a === 'link') copy(shareUrl(last.target), 'Link copied');
-    else if (a === 'json') copy(JSON.stringify(last, null, 2), 'JSON copied');
-    else if (a === 'again') start(last.target);
+    if (a === 'text') copy(textReport(last), t('t_text'));
+    else if (a === 'md') copy(mdReport(last), t('t_md'));
+    else if (a === 'link') copy(shareUrl(last), t('t_link'));
+    else if (a === 'json') copy(JSON.stringify(last, null, 2), t('t_json'));
+    else if (a === 'again') start(last.target, last.fam || fam);
     else if (a === 'download') {
       var blob = new Blob([textReport(last) + '\n'], { type: 'text/plain' }), u = URL.createObjectURL(blob), link = document.createElement('a');
       link.href = u; link.download = 'traceroute-' + last.target.replace(/[^a-z0-9.-]/gi, '_') + '.txt'; document.body.appendChild(link); link.click(); link.remove();
@@ -337,10 +407,10 @@
   function arc(a, b) {   // gentle curve between two points, so overlapping legs stay readable
     var pts = [], dx = b[1] - a[1], dy = b[0] - a[0], d = Math.sqrt(dx * dx + dy * dy), bend = Math.min(d * 0.18, 12);
     var cx = (a[1] + b[1]) / 2 - dy / (d || 1) * bend, cy = (a[0] + b[0]) / 2 + dx / (d || 1) * bend;
-    for (var t = 0; t <= 1.0001; t += 0.05) pts.push([(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * cy + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * cx + t * t * b[1]]);
+    for (var s = 0; s <= 1.0001; s += 0.05) pts.push([(1 - s) * (1 - s) * a[0] + 2 * (1 - s) * s * cy + s * s * b[0], (1 - s) * (1 - s) * a[1] + 2 * (1 - s) * s * cx + s * s * b[1]]);
     return pts;
   }
-  function drawMap(d) {
+  function drawMap(d, keepView) {
     ensureMap(); layer.clearLayers(); markersByHop = {};
     var css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim(), accent2 = css.getPropertyValue('--accent2').trim();
     var nodes = [{ hop: 0, ip: d.source.ip, geo: d.source.geo, src: true }].concat(d.hops), lastHop = d.hops.length ? d.hops[d.hops.length - 1].hop : -1;
@@ -365,49 +435,59 @@
       var cls = 'pin' + (isSrc ? ' src' : isDst ? ' dst' : gr.items.every(function (n) { return weak(n.geo); }) ? ' weak' : '');
       var icon = L.divIcon({ className: '', html: '<div class="' + cls + '">' + esc(labels.join(' · ')) + '</div>', iconSize: [0, 0] });
       var html = '<b>' + esc(gr.geo.label) + '</b><br>' + gr.items.map(function (n) {
-        return (n.src ? 'Start' : 'Hop ' + n.hop) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '');
+        return esc(n.src ? t('p_start') : t('p_hop', { n: n.hop })) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '');
       }).join('<br>');
       var m = L.marker([gr.lat, gr.lon], { icon: icon, riseOnHover: true }).bindPopup(html, { maxWidth: 360 }).addTo(layer);
       gr.items.forEach(function (n) { markersByHop[n.src ? 0 : n.hop] = m; });
     });
-    setTimeout(function () { map.invalidateSize(); if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 6 }); else if (pts.length) map.setView(pts[0], 5); }, 30);
+    if (!keepView) setTimeout(function () { map.invalidateSize(); if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 6 }); else if (pts.length) map.setView(pts[0], 5); }, 30);
     return pts;
   }
 
+  /* ---------- "wrong location?" link: a prefilled GitHub issue ---------- */
+  function wrongUrl(d, n) {
+    var placed = n.geo ? n.geo.label + ' (' + (EN_METHOD[n.geo.method] || n.geo.method) + (n.geo.detail ? ', ' + n.geo.detail : '') + ')' : 'not placed';
+    var body = ['**Address:** `' + n.ip + '`', n.name ? '**Router name:** `' + n.name + '`' : null, n.asn ? '**ASN:** ' + n.asn : null,
+      '**Menzil placed it in:** ' + placed, n.best != null ? '**Fastest reply:** ' + ms(n.best) + ' ms from ' + (d.source.geo ? d.source.geo.label : location.host) : null,
+      '**Trace:** ' + shareUrl(d), '', '**Where it actually is:** ', '', '**How you know (optional):** ', ''].filter(function (x) { return x !== null; }).join('\n');
+    return ISSUES + '?title=' + encodeURIComponent('Wrong location: ' + n.ip + (n.name ? ' (' + n.name + ')' : '')) + '&labels=location&body=' + encodeURIComponent(body);
+  }
+
   /* ---------- summary + table ---------- */
-  function render(d) {
+  function render(d, again) {
     d.hops.forEach(function (h) { if (!h.ip) { h.avg = h.best = h.worst = null; } });
     last = d; results.hidden = false;
-    var pts = drawMap(d), dist = 0; for (var i = 1; i < pts.length; i++) dist += km(pts[i - 1], pts[i]);
+    var pts = drawMap(d, again), dist = 0; for (var i = 1; i < pts.length; i++) dist += km(pts[i - 1], pts[i]);
     var lastH = d.hops[d.hops.length - 1] || {}, answered = d.hops.filter(function (h) { return h.ip; }), lastA = answered[answered.length - 1] || {}, countries = {}, nets = {};
     d.hops.forEach(function (h) { if (h.geo && h.geo.countryCode) countries[h.geo.countryCode] = 1; if (h.asn) nets[h.asn] = 1; });
     var reached = lastH.ip === d.ip;
     $('summary').innerHTML =
-      '<div class="target"><div class="k">Target</div><div class="v" title="' + esc(d.target) + '">' + esc(d.target) + (d.target !== d.ip ? ' <small>' + esc(d.ip) + '</small>' : '') + '</div></div>' +
-      '<div><div class="k">Latency</div><div class="v">' + (lastA.avg != null ? ms(lastA.avg) + ' <small>ms</small>' : '—') + '</div></div>' +
-      '<div><div class="k">Hops</div><div class="v">' + d.hops.length + ' <small>' + (reached ? 'reached' : 'not reached') + '</small></div></div>' +
-      '<div><div class="k">Distance</div><div class="v">' + (dist ? Math.round(dist).toLocaleString() + ' <small>km</small>' : '—') + '</div></div>' +
-      '<div><div class="k">Countries · networks</div><div class="v">' + Object.keys(countries).length + ' <small>·</small> ' + Object.keys(nets).length + '</div></div>';
+      '<div class="target"><div class="k">' + esc(t('k_target')) + '</div><div class="v" title="' + esc(d.target) + '">' + esc(d.target) + (d.target !== d.ip ? ' <small>' + esc(d.ip) + '</small>' : '') + '</div></div>' +
+      '<div><div class="k">' + esc(t('k_latency')) + '</div><div class="v">' + (lastA.avg != null ? ms(lastA.avg) + ' <small>ms</small>' : '—') + '</div></div>' +
+      '<div><div class="k">' + esc(t('k_hops')) + '</div><div class="v">' + d.hops.length + ' <small>' + esc(reached ? t('reached') : t('not_reached')) + '</small></div></div>' +
+      '<div><div class="k">' + esc(t('k_distance')) + '</div><div class="v">' + (dist ? Math.round(dist).toLocaleString(lang) + ' <small>km</small>' : '—') + '</div></div>' +
+      '<div><div class="k">' + esc(t('k_cn')) + '</div><div class="v">' + Object.keys(countries).length + ' <small>·</small> ' + Object.keys(nets).length + '</div></div>';
 
     var maxAvg = Math.max.apply(null, d.hops.map(function (h) { return h.avg || 0; }).concat([1]));
     var tb = $('tbody'); tb.innerHTML = '';
     [{ hop: 0, ip: d.source.ip, geo: d.source.geo, as: d.source.geo && d.source.geo.as, src: true }].concat(d.hops).forEach(function (n) {
       var tr = document.createElement('tr'), noReply = !n.ip, isDst = !n.src && n.hop === lastH.hop;
       var num = '<span class="hopnum' + (n.src ? ' src' : noReply ? ' none' : isDst ? ' dst' : '') + '">' + (n.src ? 'S' : n.hop) + '</span>';
-      var addr = noReply ? '<span class="dim">no reply</span>' : '<span class="ip">' + esc(n.ip) + '<button class="cp" type="button" data-copy="' + esc(n.ip) + '" title="Copy address" aria-label="Copy ' + esc(n.ip) + '">⧉</button></span>' + (n.name ? '<div class="name">' + esc(n.name) + '</div>' : '');
-      var loc = n.geo ? '<span class="loc">' + esc(n.geo.label) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">private address</span>' : '<span class="dim">—</span>');
-      if (n.note) loc += '<div class="why">' + esc(n.note) + '</div>';
+      var addr = noReply ? '<span class="dim">' + esc(t('no_reply')) + '</span>' : '<span class="ip">' + esc(n.ip) + '<button class="cp" type="button" data-copy="' + esc(n.ip) + '" title="' + esc(t('copy_addr')) + '" aria-label="' + esc(t('copy_addr')) + ' ' + esc(n.ip) + '">⧉</button></span>' + (n.name ? '<div class="name">' + esc(n.name) + '</div>' : '');
+      var loc = n.geo ? '<span class="loc">' + esc(n.geo.label) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">' + esc(t('private')) + '</span>' : '<span class="dim">—</span>');
+      var note = why(n); if (note) loc += '<div class="why">' + esc(note) + '</div>';
+      if (!n.src && n.ip && n.public) loc += '<a class="wrong" href="' + esc(wrongUrl(d, n)) + '" target="_blank" rel="noopener" title="' + esc(t('wrong_title')) + '">' + esc(t('wrong')) + '</a>';
       var lat = n.src || n.avg == null ? '' : '<div class="lat"><span class="latbar"><i style="width:' + Math.max(3, Math.round(n.avg / maxAvg * 100)) + '%"></i></span><b>' + ms(n.avg) + '</b></div>';
       tr.innerHTML = '<td>' + num + '</td><td>' + addr + '</td><td>' + loc + '</td><td class="hide-sm dim">' + esc(n.as || n.asn || '') + '</td>' +
         '<td class="num' + (n.loss > 0 ? ' loss-bad' : '') + '">' + (n.src || n.loss == null ? '' : n.loss.toFixed(0) + '%') + '</td>' +
         '<td class="num">' + lat + '</td><td class="num hide-sm dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
       var mk = markersByHop[n.src ? 0 : n.hop];
-      if (mk) { tr.className = 'clickable'; tr.addEventListener('click', function (e) { if (e.target.closest('.cp')) return; map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }); }
+      if (mk) { tr.className = 'clickable'; tr.addEventListener('click', function (e) { if (e.target.closest('.cp, .wrong')) return; map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }); }
       tb.appendChild(tr);
     });
     $('txt').textContent = textReport(d);
   }
-  $('tbody').addEventListener('click', function (e) { var b = e.target.closest('.cp'); if (b) { e.stopPropagation(); copy(b.getAttribute('data-copy'), 'Copied ' + b.getAttribute('data-copy')); } });
+  $('tbody').addEventListener('click', function (e) { var b = e.target.closest('.cp'); if (b) { e.stopPropagation(); copy(b.getAttribute('data-copy'), t('copied_x', { x: b.getAttribute('data-copy') })); } });
 
   /* ---------- run ---------- */
   var timer = null;
@@ -416,7 +496,7 @@
     if (!on) { bar.style.width = '100%'; setTimeout(function () { prog.classList.remove('on'); bar.style.width = '0'; }, 300); return; }
     prog.classList.add('on'); var t0 = Date.now();
     timer = setInterval(function () { var s = (Date.now() - t0) / 1000; bar.style.width = Math.min(95, s / 12 * 100) + '%';
-      statusEl.textContent = s < 7 ? 'Sending probes to ' + current + '…' : s < 11 ? 'Locating each hop…' : 'Almost there…'; }, 250);
+      statusEl.textContent = s < 7 ? t('sending', { t: current }) : s < 11 ? t('locating') : t('almost'); }, 250);
   }
   /* ---------- browser check: a small proof-of-work puzzle instead of a CAPTCHA ---------- */
   var enc = new TextEncoder(), pending = null;
@@ -427,9 +507,9 @@
     function batch() {
       var ps = [];
       for (var i = 0; i < 2000; i++, n++) ps.push(crypto.subtle.digest('SHA-256', enc.encode(c.challenge + ':' + n)));
-      var base = n - 2000;
+      var b0 = n - 2000;
       return Promise.all(ps).then(function (hs) {
-        for (var i = 0; i < hs.length; i++) if (zeroBits(hs[i]) >= c.bits) return c.challenge + ':' + (base + i);
+        for (var i = 0; i < hs.length; i++) if (zeroBits(hs[i]) >= c.bits) return c.challenge + ':' + (b0 + i);
         return batch();
       });
     }
@@ -441,39 +521,62 @@
     return pending;
   }
   function token() { return pending || prepare(); }
+  function getJSON(url) {
+    return fetch(url).then(function (r) { return r.json().catch(function () { return { error: t('e_unexpected') }; }).then(function (j) { return { ok: r.ok, j: j }; }); });
+  }
+  function show(d, msg) {
+    d.when = utc(d.time || (Date.now() / 1000 - (d.age || 0)));
+    setStatus(msg + ' ' + t('tail'));
+    render(d); remember(d.target);
+    $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  }
 
   var current = '';
-  function start(t) {
-    t = (t || '').trim(); if (!t || go.disabled) return;
-    current = t; host.value = t; history.replaceState(null, '', '?host=' + encodeURIComponent(t));
-    go.disabled = true; setStatus('Sending probes to ' + t + '…'); progress(true);
+  function start(target, fm) {
+    target = (target || '').trim(); if (!target || go.disabled) return;
+    if (fm != null) setFam(fm);
+    var useFam = fam;
+    current = target; host.value = target;
+    go.disabled = true; setStatus(t('sending', { t: target })); progress(true);
     token().catch(function () { return ''; }).then(function (pw) {
       pending = null;
-      return fetch('api?host=' + encodeURIComponent(t) + '&pow=' + encodeURIComponent(pw));
+      return getJSON('api?host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : '') + '&pow=' + encodeURIComponent(pw));
     })
-      .then(function (r) { return r.json().catch(function () { return { error: 'Unexpected response from the server.' }; }).then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {
-        if (!x.ok) throw new Error(x.j.error || 'Something went wrong.');
-        var d = x.j; d.when = new Date(Date.now() - (d.age || 0) * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
-        setStatus('Done: ' + d.hops.length + ' hops to ' + d.target + (d.cached ? ', from a trace ' + (d.age < 60 ? d.age + ' s' : Math.round(d.age / 60) + ' min') + ' ago' : '') + '. Copy the report, share the link, or trace another host.');
-        render(d); remember(d.target);
-        $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+        if (!x.ok) throw new Error(errText(x.j, useFam));
+        var d = x.j; d.fam = useFam;
+        history.replaceState(null, '', d.id ? '?r=' + d.id : '?host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : ''));
+        show(d, t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''));
       })
-      .catch(function (e) { setStatus(e.message || 'Could not reach the trace service.', true); })
+      .catch(function (e) { setStatus(e && e.message ? e.message : t('e_unreachable'), true); })
       .then(function () { progress(false); go.disabled = false; prepare(); });
+  }
+  function openSaved(rid) {
+    setStatus(t('loading_saved')); progress(true);
+    getJSON('api/r/' + encodeURIComponent(rid)).then(function (x) {
+      if (!x.ok) throw new Error(errText(x.j));
+      var d = x.j; host.value = d.target;
+      show(d, t('saved', { t: d.target, when: localTime(d.time) }));
+    }).catch(function (e) { setStatus(e && e.message ? e.message : t('e_unreachable'), true); })
+      .then(function () { progress(false); prepare(); });
   }
   f.addEventListener('submit', function (e) { e.preventDefault(); start(host.value); });
   document.addEventListener('keydown', function (e) {
-    if (e.key === '/' && document.activeElement !== host && !/input|textarea/i.test(document.activeElement.tagName)) { e.preventDefault(); host.focus(); host.select(); }
+    if (e.key === '/' && document.activeElement !== host && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); host.focus(); host.select(); }
   });
+
+  applyLang();
   fetch('api/info').then(function (r) { return r.json(); }).then(function (i) {
-    SRC.asn = i.asn || ''; SRC.label = i.label || '';
-    if (i.contact) $('contact').href = /^[^\s@\/]+@[^\s@\/]+$/.test(i.contact) ? 'mailto:' + i.contact : /^https:\/\//.test(i.contact) ? i.contact : $('contact').href;
-    if (i.city) document.querySelectorAll('[data-src-city]').forEach(function (el) { el.textContent = i.city; });
-    if (i.city || i.asn) document.querySelectorAll('[data-src]').forEach(function (el) { el.textContent = [i.city, i.asn].filter(Boolean).join(' · '); });
+    SRC.asn = i.asn || ''; SRC.label = i.label || ''; SRC.city = i.city || '';
+    if (i.contact) CONTACT = /^[^\s@\/]+@[^\s@\/]+$/.test(i.contact) ? 'mailto:' + i.contact : /^https:\/\//.test(i.contact) ? i.contact : CONTACT;
+    $('fam').hidden = !i.ipv6;
+    applyLang();
   }).catch(function () {});
-  var q = new URLSearchParams(location.search).get('host');
-  if (q) start(q); else { host.focus(); prepare(); }
+  var P = new URLSearchParams(location.search);
+  setFam({ '4': '4', '6': '6' }[P.get('fam')] || '');
+  if (P.get('r')) openSaved(P.get('r'));
+  else if (P.get('host')) start(P.get('host'));
+  else { host.focus(); prepare(); }
 })();
 </script>
 </body>

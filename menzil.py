@@ -6,12 +6,13 @@ trustworthy location it can find for it. The web page in web/ draws the result
 on a map.
 
     GET <prefix>/api/challenge                a proof-of-work puzzle, JSON
-    GET <prefix>/api?host=<host>&pow=<puzzle>:<nonce>   trace a host, JSON
+    GET <prefix>/api?host=<host>&pow=<puzzle>:<nonce>[&fam=4|6]   trace a host, JSON
+    GET <prefix>/api/r/<id>                   a saved trace, JSON
     GET <prefix>/api/info                     where this server is, JSON
 
 It listens on 127.0.0.1 by default; put nginx (or another proxy) in front.
 """
-import gzip, hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
+import base64, gzip, hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -42,6 +43,10 @@ SLACK_KM = 50
 HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\.?$")
 HOP_RE = re.compile(r"^(?P<name>.+?) \((?P<ip>[0-9a-fA-F:.]+)\)$")
 UA = "menzil (+https://github.com/mhmtkcn/menzil)"
+# Finished traces are saved so a shared link shows the same result later. 0 turns saving off.
+KEEP_DAYS = int(os.environ.get("MENZIL_KEEP_DAYS", "365"))
+RESULTS_DIR = os.path.join(DB_DIR, "results")
+RESULT_ID_RE = re.compile(r"^[a-z2-7]{10}$")
 # Where people report misuse or problems with this instance: a URL or an email address.
 CONTACT = os.environ.get("MENZIL_CONTACT", "https://github.com/mhmtkcn/menzil/issues")
 CONFIDENT = ("exchange", "router name", "measured")
@@ -93,14 +98,64 @@ def network_of(addr):
 def check_limits(client_net, target_net):
     """None if a fresh trace may run now (and counts it), else the reason it may not."""
     if not (per_minute.peek(client_net) and per_hour.peek(client_net)):
-        return "Too many traces from your network. Please wait a few minutes and try again."
+        return "limit_you", "Too many traces from your network. Please wait a few minutes and try again."
     if not per_target.peek(target_net):
-        return "That network has been traced a lot in the last hour. Please try again later."
+        return "limit_target", "That network has been traced a lot in the last hour. Please try again later."
     if not overall.peek("all"):
-        return "This server has run its hourly share of traces. Please try again later."
+        return "limit_server", "This server has run its hourly share of traces. Please try again later."
     for lim, key in ((per_minute, client_net), (per_hour, client_net), (per_target, target_net), (overall, "all")):
         lim.add(key)
     return None
+
+
+def new_result_id():
+    return base64.b32encode(os.urandom(10)).decode().lower()[:10]
+
+
+def result_path(rid):
+    return os.path.join(RESULTS_DIR, rid[:2], rid + ".json")
+
+
+def save_result(result):
+    """Write a finished trace to disk and return its id, or None if saving is off or fails."""
+    if KEEP_DAYS <= 0:
+        return None
+    rid = new_result_id()
+    path = result_path(rid)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".part"
+        with open(tmp, "w") as f:
+            json.dump(dict(result, id=rid), f, separators=(",", ":"))
+        os.replace(tmp, path)
+        return rid
+    except OSError:
+        return None
+
+
+def load_result(rid):
+    if not RESULT_ID_RE.match(rid or ""):
+        return None
+    try:
+        with open(result_path(rid)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def prune_results():
+    """Delete saved traces older than KEEP_DAYS, once a day."""
+    while True:
+        cutoff = time.time() - KEEP_DAYS * 86400
+        try:
+            for d in os.scandir(RESULTS_DIR):
+                if d.is_dir():
+                    for f in os.scandir(d.path):
+                        if f.stat().st_mtime < cutoff:
+                            os.remove(f.path)
+        except OSError:
+            pass
+        time.sleep(24 * 3600)
 
 
 def cached(ip):
@@ -168,22 +223,41 @@ def pow_ok(token, client_net):
     return True
 
 
-def resolve(target):
-    """Return (ip, mtr family flag) for a public target, or raise ValueError."""
+class InputError(ValueError):
+    """A bad target. `code` lets the page show the message in the visitor's language."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def resolve(target, family=None):
+    """Return (ip, mtr family flag) for a public target, or raise InputError.
+
+    family: None for automatic (IPv4 first), or 4 or 6 to insist on one."""
     target = target.strip()
     try:
         ip = ipaddress.ip_address(target.strip("[]"))
+        if family and ip.version != family:
+            raise InputError("wrong_family", f"That is not an IPv{family} address.")
+    except InputError:
+        raise
     except ValueError:
         if not HOSTNAME_RE.match(target):
-            raise ValueError("Enter a valid hostname or IP address.")
+            raise InputError("bad_host", "Enter a valid hostname or IP address.")
         try:
             infos = socket.getaddrinfo(target, None, type=socket.SOCK_DGRAM)
         except socket.gaierror:
-            raise ValueError("That hostname does not resolve.")
-        addrs = sorted((ipaddress.ip_address(i[4][0]) for i in infos), key=lambda a: a.version)  # prefer IPv4
-        ip = addrs[0]
+            raise InputError("no_resolve", "That hostname does not resolve.")
+        addrs = sorted(dict.fromkeys(ipaddress.ip_address(i[4][0]) for i in infos), key=lambda a: a.version)  # resolver order, IPv4 first
+        if family:
+            addrs = [a for a in addrs if a.version == family]
+            if not addrs:
+                raise InputError("no_family", f"That hostname has no IPv{family} address.")
+        public = [a for a in addrs if a.is_global]
+        ip = (public or addrs)[0]                        # IPv4 first unless asked otherwise
     if not ip.is_global:
-        raise ValueError("Only public internet addresses can be traced.")
+        raise InputError("not_public", "Only public internet addresses can be traced.")
     return str(ip), ("-4" if ip.version == 4 else "-6")
 
 
@@ -389,17 +463,19 @@ def fits(cand, src, rtt):
 
 
 def locate(hop, src, registered, ipmap):
-    """The most trustworthy location that is physically possible for one hop: (geo, note)."""
+    """The most trustworthy location that is physically possible for one hop: (geo, note, why)."""
     rtt = hop.get("best")
     rejected = []
     for cand in (from_exchange(hop["ip"]), from_router_name(hop["name"]), ipmap, registered_candidate(registered)):
         if cand:
             if fits(cand, src, rtt):
-                return cand, None
+                return cand, None, None
             rejected.append(cand)
     if rejected:
-        return None, f"{describe(rejected[-1])}, but a {rtt:g} ms reply can't come from that far away"
-    return None, None
+        r = rejected[-1]
+        why = {"kind": "too_far", "method": r["method"], "label": r["label"], "rtt": rtt}
+        return None, f"{describe(r)}, but a {rtt:g} ms reply can't come from that far away", why
+    return None, None, None
 
 
 def place_hops(hops, src_pt, registered, ipmaps):
@@ -407,9 +483,9 @@ def place_hops(hops, src_pt, registered, ipmaps):
     anchor = None                                        # (geo, rtt, hop number) of the last confident hop
     for h in hops:
         reg = registered.get(h["ip"]) if h["ip"] else None
-        h["geo"], h["note"] = None, None
+        h["geo"], h["note"], h["why"] = None, None, None
         if h["public"]:
-            g, note = locate(h, src_pt, reg, ipmaps.get(h["ip"]))
+            g, note, why = locate(h, src_pt, reg, ipmaps.get(h["ip"]))
             # A weak or unplaced hop that answers about as fast as the last confidently placed
             # hop cannot be thousands of km from it, so it is put beside that hop.
             if (g is None or g["method"] in ("registered", "measured")) and anchor and h.get("best") is not None:
@@ -417,9 +493,10 @@ def place_hops(hops, src_pt, registered, ipmaps):
                 limit = (abs(h["best"] - artt) + 5) * KM_PER_MS_RTT + SLACK_KM
                 if g is None or km((ag["lat"], ag["lon"]), (g["lat"], g["lon"])) > limit:
                     was = describe(g) if g else None
+                    why = {"kind": "timing", "hop": an, "method": g and g["method"], "label": g and g["label"]}
                     g = dict(ag, method="estimated", detail=f"near hop {an}")
                     note = (was + ", but its" if was else "Its") + f" timing matches hop {an}"
-            h["geo"], h["note"] = g, note
+            h["geo"], h["note"], h["why"] = g, note, why
             if g and g["method"] in CONFIDENT:
                 anchor = (g, h["best"], h["hop"])
         h["as"] = reg.get("as") if reg else None
@@ -461,17 +538,19 @@ def trace(ip, fam):
     return parse_mtr(json.loads(p.stdout)["report"])
 
 
-def source_ip():
+def source_ip(version=4):
+    fam, probe = (socket.AF_INET, "192.0.2.1") if version == 4 else (socket.AF_INET6, "2001:db8::1")
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.0.2.1", 53))                  # no packet is sent; this just picks the outbound address
-            return s.getsockname()[0]
+        with socket.socket(fam, socket.SOCK_DGRAM) as s:
+            s.connect((probe, 53))                        # no packet is sent; this just picks the outbound address
+            a = s.getsockname()[0]
+            return a if ipaddress.ip_address(a).is_global else None
     except OSError:
         return None
 
 
-def source_geo():
-    ip = source_ip()
+def source_geo(version=4):
+    ip = source_ip(version)
     g = geolocate([ip]).get(ip) if ip else None
     if not g or g.get("lat") is None:
         return ip, None
@@ -497,6 +576,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def fail(self, status, code, message, **extra):
+        return self.send_json(status, dict(extra, error=message, code=code))
+
     def do_GET(self):
         u = urlparse(self.path)
         path = u.path.rstrip("/")
@@ -504,7 +586,11 @@ class Handler(BaseHTTPRequestHandler):
             ip, g = source_geo()
             asn = (g.get("as") or "").split(" ")[0] if g else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
-                                        "contact": CONTACT})
+                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": KEEP_DAYS > 0})
+        m = re.search(r"/api/r/([^/]*)$", path)
+        if m:                                            # a saved trace: no packets, no puzzle
+            r = load_result(m.group(1))
+            return self.send_json(200, dict(r, saved=True)) if r else self.fail(404, "no_result", "That saved trace does not exist or has expired.")
         client = network_of(self.headers.get("X-Real-IP") or self.client_address[0])
         if path.endswith("/api/challenge"):
             return self.send_json(200, pow_challenge(client))
@@ -512,32 +598,37 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "not found"})
         q = parse_qs(u.query)
         target = (q.get("host") or [""])[0][:255].strip()
+        fam = {"4": 4, "6": 6}.get((q.get("fam") or [""])[0])
         try:
-            ip, fam = resolve(target)
-        except ValueError as e:
-            return self.send_json(400, {"error": str(e)})
+            ip, flag = resolve(target, fam)
+        except InputError as e:
+            return self.fail(400, e.code, str(e))
         hit = cached(ip)
         if hit:                                          # no new packets: same answer for everyone for a few minutes
             return self.send_json(200, dict(hit[1], target=target, cached=True, age=int(time.time() - hit[0])))
         if not pow_ok((q.get("pow") or [""])[0][:200], client):
-            return self.send_json(403, {"error": "The browser check failed or expired. Reload the page and try again.", "pow": True})
+            return self.fail(403, "pow", "The browser check failed or expired. Reload the page and try again.", pow=True)
         reason = check_limits(client, network_of(ip))
         if reason:
-            return self.send_json(429, {"error": reason})
+            return self.fail(429, reason[0], reason[1])
         if not slots.acquire(blocking=False):
-            return self.send_json(503, {"error": "The server is busy running other traces. Try again in a few seconds."})
+            return self.fail(503, "busy", "The server is busy running other traces. Try again in a few seconds.")
         try:
-            hops = trace(ip, fam)
+            hops = trace(ip, flag)
         except Exception:
-            return self.send_json(502, {"error": "The trace could not be completed."})
+            return self.fail(502, "trace_failed", "The trace could not be completed.")
         finally:
             slots.release()
-        src, src_g = source_geo()
+        src, src_g = source_geo(6 if flag == "-6" else 4)
         pub = [h["ip"] for h in hops if h["public"]]
         ipmaps = dict(zip(pub, pool.map(from_ipmap, pub)))
         registered = geolocate(pub)
         place_hops(hops, (src_g["lat"], src_g["lon"]) if src_g else None, registered, ipmaps)
-        result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "hops": hops, "cycles": int(CYCLES)}
+        result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "hops": hops,
+                  "cycles": int(CYCLES), "time": int(time.time())}
+        rid = save_result(result)
+        if rid:
+            result["id"] = rid
         store(ip, result)
         self.send_json(200, dict(result, cached=False, age=0))
 
@@ -549,4 +640,6 @@ if __name__ == "__main__":
     threading.Thread(target=load_peeringdb, daemon=True).start()
     if DB_UPDATE:
         threading.Thread(target=keep_dbs_fresh, daemon=True).start()
+    if KEEP_DAYS > 0:
+        threading.Thread(target=prune_results, daemon=True).start()
     ThreadingHTTPServer(LISTEN, Handler).serve_forever()

@@ -49,7 +49,17 @@ Every hop on the page shows which method placed it.
 ## The page
 
 - Map with the route, hop table with latency bars, and a plain-text report
-- Copy as text, Markdown or JSON, copy a share link, or download a `.txt`
+- Copy as text, Markdown or JSON, or download a `.txt`
+- **Permanent links.** Every trace is saved under a short id
+  (`/mtr/?r=k3f9x2abcd`), so a link pasted into a ticket shows the same
+  result next month instead of tracing again
+- **IPv4 or IPv6.** When the server has both, visitors can pick one or let
+  Menzil choose
+- **English, Turkish, Spanish and Portuguese,** picked from the browser's
+  language or chosen on the page. Copied reports stay in English, the
+  common language of network tickets. Translations live in `web/i18n.js`.
+- **"Wrong?" link** on each hop opens a prefilled GitHub issue, so people
+  can correct a location
 - Light and dark themes
 - Recent hosts are kept in the browser's local storage, nowhere else
 
@@ -85,6 +95,8 @@ can't be turned into an attack or scanning tool:
   read-only filesystem. Its only extra right is raw sockets for `mtr`.
 - **No logs.** Menzil does not log visitors' addresses or what they trace.
   The limit counters hold network prefixes in memory for at most an hour.
+  Saved traces hold the target and its hops, nothing about who asked, and
+  are deleted after a year (`MENZIL_KEEP_DAYS`).
 
 The nginx example adds one more request limit in front of all of this.
 
@@ -142,15 +154,22 @@ Environment variables, set in the systemd unit:
     MENZIL_ASN_DB       ... and ASN database (for example MaxMind GeoLite2)
     MENZIL_DB_UPDATE    1 to download and refresh DB-IP's databases; defaults
                         to 0 when MENZIL_CITY_DB is set
+    MENZIL_KEEP_DAYS    days to keep saved traces for permanent links
+                        (default 365; 0 turns saving off)
 
 ## API
 
     GET /mtr/api/challenge                        a puzzle: {"challenge", "bits"}
-    GET /mtr/api?host=example.com&pow=CHALLENGE:N  trace a host
-    GET /mtr/api/info                             where this server is
+    GET /mtr/api?host=example.com&pow=CHALLENGE:N  trace a host; add &fam=4 or &fam=6
+                                                  to pick the IP version
+    GET /mtr/api/r/ID                             a saved trace
+    GET /mtr/api/info                             where this server is, and whether
+                                                  it can trace over IPv6
 
 `N` is a number such that SHA-256 of `CHALLENGE:N` starts with `bits`
-zero bits. Saved results don't need a solved puzzle.
+zero bits. Results reused from the last 5 minutes and saved traces don't
+need a solved puzzle. Errors come with a `code` (for example `not_public`
+or `limit_target`) as well as an English `error` message.
 
 ## Test
 
