@@ -156,6 +156,8 @@
   footer { color: var(--dim); font-size: 13px; padding: 10px 0 30px; }
   .counter { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 26px 0 6px; color: var(--muted); font-size: 14px; }
   .counter b { font: 700 22px var(--mono); color: var(--ink); letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+  .ver { text-align: center; color: var(--dim); font: 12px var(--mono); padding: 0 0 26px; margin-top: -14px; }
+  .ver a { color: var(--dim); }
   .counter i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.2); }
 
   .empty { display: grid; place-items: center; text-align: center; padding: 40px 20px; color: var(--muted); }
@@ -266,6 +268,7 @@
   <div class="counter" id="counter" hidden><i></i><span id="counter-text"></span></div>
   <footer data-t-html="footer">Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Results are reused for 5 minutes, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. <a href="https://db-ip.com">IP Geolocation by DB-IP</a>. Misuse or a problem with a trace? <a class="contact" href="https://github.com/mhmtkcn/menzil/issues">Contact the operator</a>.</footer>
 </div>
+<div class="ver" id="ver" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="vendor/leaflet/leaflet.js?v=1.9.4" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="></script>
@@ -676,7 +679,7 @@
     if (!on) { bar.style.width = '100%'; setTimeout(function () { prog.classList.remove('on'); bar.style.width = '0'; }, 300); return; }
     prog.classList.add('on'); var t0 = Date.now();
     timer = setInterval(function () { var s = (Date.now() - t0) / 1000; bar.style.width = Math.min(95, s / 12 * 100) + '%';
-      statusEl.textContent = liveN ? t('live_hops', { n: liveN }) : s < 7 ? t('sending', { t: current }) : s < 11 ? t('locating') : t('almost'); }, 250);
+      statusEl.textContent = liveN ? t('live_hops', { n: liveN }) : solving && hardPow ? t('pow_harder') : s < 7 ? t('sending', { t: current }) : s < 11 ? t('locating') : t('almost'); }, 250);
   }
   /* ---------- browser check: a small proof-of-work puzzle instead of a CAPTCHA ---------- */
   var enc = new TextEncoder(), pending = null;
@@ -696,11 +699,23 @@
     return batch();
   }
   function prepare() {   // solved in the background so it is usually ready before the visitor presses Trace
-    pending = fetch('api/challenge').then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(solve);
+    pending = fetch('api/challenge').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (c) { hardPow = c.bits > (c.base || c.bits); return solve(c); });
     pending.catch(function () { pending = null; });
     return pending;
   }
   function token() { return pending || prepare(); }
+  var hardPow = false, solving = false, coolTimer = null;
+  function cooldown(msg, secs) {   // a limit was hit: count down, then let the visitor try again
+    clearInterval(coolTimer); go.disabled = true;
+    var end = Date.now() + secs * 1000;
+    function tick() {
+      var left = Math.ceil((end - Date.now()) / 1000);
+      if (left <= 0) { clearInterval(coolTimer); coolTimer = null; go.disabled = false; setStatus(t('ready_again')); return; }
+      setStatus(msg + ' ' + t('retry_in', { s: left >= 120 ? t('min', { n: Math.ceil(left / 60) }) : t('sec', { n: left }) }), true);
+    }
+    tick(); coolTimer = setInterval(tick, 1000);
+  }
   function getJSON(url) {
     return fetch(url).then(function (r) { return r.json().catch(function () { return { error: t('e_unexpected') }; }).then(function (j) { return { ok: r.ok, j: j }; }); });
   }
@@ -737,29 +752,35 @@
 
   var current = '';
   function start(target, fm, vs) {
-    target = (target || '').trim(); if (!target || go.disabled) return;
+    target = (target || '').trim(); if (!target || go.disabled || coolTimer) return;
     if (fm != null) setFam(fm);
     var useFam = fam, first = true;
     current = target; host.value = target; liveN = 0; cmpWith = vs || null;
     go.disabled = true; setStatus(t('sending', { t: target })); progress(true);
-    token().catch(function () { return ''; }).then(function (pw) {
-      pending = null;
+    function attempt(pw) {
+      pending = null; solving = false;
       return getTrace('api?stream=1&host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : '') + '&pow=' + encodeURIComponent(pw), function (part) {
         liveN = part.hops.filter(function (h) { return h.ip; }).length;
         part.when = utc(part.time); part.fam = useFam; render(part, first ? false : 'grow');
         if (first) { first = false; $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
       });
-    })
+    }
+    solving = true;
+    token().catch(function () { return ''; }).then(attempt)
+      .then(function (x) {   // a puzzle solved earlier may be too easy now: solve a fresh one once
+        if (x.ok || !x.j || x.j.code !== 'pow') return x;
+        solving = true; return prepare().catch(function () { return ''; }).then(attempt);
+      })
       .then(function (x) {
-        if (!x.ok) throw new Error(errText(x.j, useFam));
+        if (!x.ok) { var err = new Error(errText(x.j, useFam)); err.retry = x.j && x.j.retry; throw err; }
         var d = x.j; d.fam = useFam;
         if (!d.cached && traces != null) { traces += 1; showCount(traces); }
         var C = comparison(d, cmpWith);
         history.replaceState(null, '', d.id ? '?r=' + d.id + (C ? '&vs=' + C.old.id : '') : '?host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : ''));
         show(d, t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''));
       })
-      .catch(function (e) { setStatus(e && e.message ? e.message : t('e_unreachable'), true); })
-      .then(function () { liveN = 0; progress(false); go.disabled = false; prepare(); });
+      .catch(function (e) { setStatus(e && e.message ? e.message : t('e_unreachable'), true); if (e && e.retry) cooldown(e.message, e.retry); })
+      .then(function () { liveN = 0; solving = false; progress(false); if (!coolTimer) go.disabled = false; prepare(); });
   }
   function openSaved(rid, vsId) {
     setStatus(t('loading_saved')); progress(true);
@@ -780,6 +801,7 @@
   applyLang();
   fetch('api/info').then(function (r) { return r.json(); }).then(function (i) {
     SRC.asn = i.asn || ''; SRC.label = i.label || ''; SRC.city = i.city || ''; SRC.you = i.you || ''; SRC.cables = !!i.cables;
+    if (i.version) { var v = $('ver'); v.innerHTML = '<a href="https://github.com/mhmtkcn/menzil/releases">Menzil v' + esc(i.version) + '</a>'; v.hidden = false; }
     if (typeof i.traces === 'number') { showCount(i.traces, Math.max(0, i.traces - 400)); traces = i.traces; }
     if (i.contact) CONTACT = /^[^\s@\/]+@[^\s@\/]+$/.test(i.contact) ? 'mailto:' + i.contact : /^https:\/\//.test(i.contact) ? i.contact : CONTACT;
     $('fam').hidden = !i.ipv6;

@@ -130,9 +130,11 @@ def solve(challenge, bits):
 class ProofOfWork(unittest.TestCase):
     def setUp(self):
         self.bits, menzil.POW_BITS = menzil.POW_BITS, 8
+        menzil.recent.seen.clear()
 
     def tearDown(self):
         menzil.POW_BITS = self.bits
+        menzil.recent.seen.clear()
 
     def test_solved_puzzle_works_once(self):
         c = menzil.pow_challenge("203.0.113.0/24")["challenge"]
@@ -150,9 +152,27 @@ class ProofOfWork(unittest.TestCase):
             self.assertFalse(menzil.pow_ok(tok, "203.0.113.0/24"), tok)
 
     def test_expired(self):
-        stamp = f"{int(menzil.time.time()) - 3600}.00"
+        stamp = f"{int(menzil.time.time()) - 3600}.00.8"
         c = f"{stamp}.{menzil.pow_sign(stamp, 'n')}"
         self.assertFalse(menzil.pow_ok(solve(c, 8), "n"))
+
+
+    def test_harder_for_busy_networks(self):
+        net = "203.0.113.0/24"
+        self.assertEqual(menzil.pow_challenge(net)["bits"], 8)
+        cheap = solve(menzil.pow_challenge(net)["challenge"], 8)    # solved while the network was quiet
+        for _ in range(4):
+            menzil.recent.add(net)
+        c = menzil.pow_challenge(net)
+        self.assertEqual((c["bits"], c["base"]), (11, 8))            # 4 recent traces: 2^3 times the work
+        self.assertFalse(menzil.pow_ok(cheap, net))                  # saved-up easy puzzles stop working
+        self.assertTrue(menzil.pow_ok(solve(c["challenge"], 11), net))
+        self.assertEqual(menzil.pow_challenge("198.51.100.0/24")["bits"], 8)   # other networks are not affected
+
+    def test_difficulty_cannot_be_lowered(self):
+        c = menzil.pow_challenge("n")["challenge"]
+        ts, rnd, bits, sig = c.split(".")
+        self.assertFalse(menzil.pow_ok(solve(f"{ts}.{rnd}.0.{sig}", 0), "n"))
 
 
 class Limits(unittest.TestCase):
@@ -258,3 +278,22 @@ class TraceCounter(unittest.TestCase):
         with open(path, "w") as f:
             f.write("not json")
         self.assertEqual(menzil.Counter(path).n, 0)       # a damaged file starts again rather than failing
+
+
+class OneAtATime(unittest.TestCase):
+    def test_second_trace_from_same_network_waits(self):
+        self.assertTrue(menzil.start_running("n1"))
+        self.assertFalse(menzil.start_running("n1"))
+        self.assertTrue(menzil.start_running("n2"))
+        menzil.stop_running("n1")
+        self.assertTrue(menzil.start_running("n1"))
+        menzil.stop_running("n1"); menzil.stop_running("n2")
+
+
+class RetryTimes(unittest.TestCase):
+    def test_wait_until_oldest_expires(self):
+        lim = menzil.Limiter(2, 60)
+        self.assertEqual(lim.wait("k"), 0)
+        lim.add("k"); lim.add("k")
+        self.assertTrue(55 <= lim.wait("k") <= 60)
+        self.assertEqual(lim.count("k"), 2)

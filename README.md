@@ -103,13 +103,18 @@ can't be turned into an attack or scanning tool:
   stops there.
 - **Per-visitor limits.** 6 traces a minute and 30 an hour per visitor
   network, and 300 an hour for the whole server. No more than 3 traces run
-  at once. Refused requests don't count against anyone.
+  at once, and only one at a time per visitor network, so opening ten tabs
+  doesn't take every slot. Refused requests don't count against anyone, and
+  the page shows how long to wait before trying again.
 - **Browser check instead of a CAPTCHA.** Before a fresh trace, the page
   solves a small proof-of-work puzzle (about a second of CPU, done in the
   background while the visitor types). Each puzzle is signed for the
-  visitor's network, expires in 10 minutes, and buys one trace. That costs
-  a person nothing but makes scripted mass use expensive. No third-party
-  CAPTCHA service sees the visitor.
+  visitor's network, expires in 10 minutes, and buys one trace. The puzzle
+  gets harder with use: after two traces in ten minutes, each further one
+  doubles the work (up to 256 times), and puzzles solved earlier while the
+  network was quiet stop working. That costs a person nothing but makes
+  scripted mass use expensive. No third-party CAPTCHA service sees the
+  visitor.
 - **Input is checked before anything runs.** A target must be an IP address
   or a valid hostname. It is passed to `mtr` as one argument, never through
   a shell.
@@ -193,7 +198,7 @@ Environment variables, set in the systemd unit:
 
 ## API
 
-    GET /mtr/api/challenge                        a puzzle: {"challenge", "bits"}
+    GET /mtr/api/challenge                        a puzzle: {"challenge", "bits", "base"}
     GET /mtr/api?host=example.com&pow=CHALLENGE:N  trace a host; add &fam=4 or &fam=6
                                                   to pick the IP version, and &stream=1
                                                   to get hops as they answer
@@ -204,8 +209,9 @@ Environment variables, set in the systemd unit:
 
 `N` is a number such that SHA-256 of `CHALLENGE:N` starts with `bits`
 zero bits. Results reused from the last 5 minutes and saved traces don't
-need a solved puzzle. Errors come with a `code` (for example `not_public`
-or `limit_target`) as well as an English `error` message.
+need a solved puzzle. Errors come with a `code` (for example `not_public`,
+`limit_target` or `busy_you`) as well as an English `error` message; refusals
+because of a limit also carry `retry` (seconds) and a `Retry-After` header.
 
 With `&stream=1` a fresh trace answers with newline-delimited JSON
 (`application/x-ndjson`): one `start` line, `hops` lines with the route so

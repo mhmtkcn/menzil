@@ -22,6 +22,7 @@ from cities import CITIES, CODES  # noqa: E402
 import mmdb  # noqa: E402
 import cables  # noqa: E402
 
+VERSION = "1.1.0"
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
 MAX_CONCURRENT = int(os.environ.get("MENZIL_MAX_TRACES", "3"))  # mtr runs at once, server-wide
@@ -80,6 +81,18 @@ class Limiter:
             self.seen[key] = q
             return len(q) < self.limit
 
+    def count(self, key):
+        now = time.time()
+        with self.lock:
+            return sum(1 for t in self.seen.get(key, []) if now - t < self.window)
+
+    def wait(self, key):
+        """Seconds until `key` is under its limit again (0 if it is now)."""
+        now = time.time()
+        with self.lock:
+            q = sorted(t for t in self.seen.get(key, []) if now - t < self.window)
+        return 0 if len(q) < self.limit else max(1, math.ceil(q[-self.limit] + self.window - now))
+
     def add(self, key):
         now = time.time()
         with self.lock:
@@ -91,6 +104,8 @@ class Limiter:
 
 per_minute, per_hour = Limiter(RATE, 60), Limiter(RATE_HOUR, 3600)
 per_target, overall = Limiter(TARGET_RATE, 3600), Limiter(GLOBAL_RATE, 3600)
+recent = Limiter(10 ** 9, 600)           # only counted: makes the browser check harder for busy networks
+running, running_lock = set(), threading.Lock()
 cache, cache_lock = {}, threading.Lock()
 pow_secret, pow_used, pow_lock = os.urandom(32), {}, threading.Lock()
 
@@ -112,16 +127,30 @@ def network_of(addr):
 
 
 def check_limits(client_net, target_net):
-    """None if a fresh trace may run now (and counts it), else the reason it may not."""
+    """None if a fresh trace may run now (and counts it), else (code, message, seconds to wait)."""
     if not (per_minute.peek(client_net) and per_hour.peek(client_net)):
-        return "limit_you", "Too many traces from your network. Please wait a few minutes and try again."
+        return "limit_you", "Too many traces from your network. Please wait and try again.", max(per_minute.wait(client_net), per_hour.wait(client_net))
     if not per_target.peek(target_net):
-        return "limit_target", "That network has been traced a lot in the last hour. Please try again later."
+        return "limit_target", "That network has been traced a lot in the last hour. Please try again later.", per_target.wait(target_net)
     if not overall.peek("all"):
-        return "limit_server", "This server has run its hourly share of traces. Please try again later."
-    for lim, key in ((per_minute, client_net), (per_hour, client_net), (per_target, target_net), (overall, "all")):
+        return "limit_server", "This server has run its hourly share of traces. Please try again later.", overall.wait("all")
+    for lim, key in ((per_minute, client_net), (per_hour, client_net), (per_target, target_net), (overall, "all"), (recent, client_net)):
         lim.add(key)
     return None
+
+
+def start_running(client_net):
+    """One trace at a time per visitor network: False if this network already has one running."""
+    with running_lock:
+        if client_net in running:
+            return False
+        running.add(client_net)
+        return True
+
+
+def stop_running(client_net):
+    with running_lock:
+        running.discard(client_net)
 
 
 def new_result_id():
@@ -225,13 +254,21 @@ def store(ip, result):
 # A small proof-of-work puzzle stands in for a CAPTCHA: the browser spends about a second
 # of CPU finding a nonce, which is nothing for one visitor and expensive for a bot
 # sending thousands of traces. No third party sees the visitor.
+def pow_bits_for(client_net):
+    """The first traces cost the base difficulty; each further one within ten minutes doubles the work."""
+    if POW_BITS <= 0:
+        return 0
+    return POW_BITS + min(8, max(0, recent.count(client_net) - 1))
+
+
 def pow_sign(stamp, client_net):
     return hmac.new(pow_secret, f"{stamp}|{client_net}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def pow_challenge(client_net):
-    stamp = f"{int(time.time())}.{os.urandom(8).hex()}"
-    return {"challenge": f"{stamp}.{pow_sign(stamp, client_net)}", "bits": POW_BITS}
+    bits = pow_bits_for(client_net)
+    stamp = f"{int(time.time())}.{os.urandom(8).hex()}.{bits}"   # the difficulty is signed, so it cannot be lowered
+    return {"challenge": f"{stamp}.{pow_sign(stamp, client_net)}", "bits": bits, "base": POW_BITS}
 
 
 def leading_zero_bits(digest):
@@ -248,17 +285,19 @@ def pow_ok(token, client_net):
         return True
     try:
         challenge, nonce = token.rsplit(":", 1)
-        ts, rnd, sig = challenge.split(".")
-        if not nonce.isdigit() or len(nonce) > 12:
+        ts, rnd, bits, sig = challenge.split(".")
+        if not nonce.isdigit() or len(nonce) > 12 or not bits.isdigit():
             return False
     except ValueError:
         return False
     now = time.time()
     if not ts.isdigit() or not 0 <= now - int(ts) < POW_TTL:
         return False
-    if not hmac.compare_digest(sig, pow_sign(f"{ts}.{rnd}", client_net)):
+    if not hmac.compare_digest(sig, pow_sign(f"{ts}.{rnd}.{bits}", client_net)):
         return False
-    if leading_zero_bits(hashlib.sha256(f"{challenge}:{nonce}".encode()).digest()) < POW_BITS:
+    if int(bits) < pow_bits_for(client_net):
+        return False                                     # solved while this network was quieter: puzzles saved up don't help
+    if leading_zero_bits(hashlib.sha256(f"{challenge}:{nonce}".encode()).digest()) < int(bits):
         return False
     with pow_lock:
         if challenge in pow_used:
@@ -713,19 +752,21 @@ def source_geo(version=4):
 
 # ---------------------------------------------------------------- http
 class Handler(BaseHTTPRequestHandler):
-    server_version = "menzil"
+    server_version = "menzil/" + VERSION
 
-    def send_json(self, code, obj, cache="no-store"):
+    def send_json(self, code, obj, cache="no-store", retry=None):
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", cache)
+        if retry:
+            self.send_header("Retry-After", str(int(retry)))
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
 
     def fail(self, status, code, message, **extra):
-        return self.send_json(status, dict(extra, error=message, code=code))
+        return self.send_json(status, dict(extra, error=message, code=code), retry=extra.get("retry"))
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -737,7 +778,7 @@ class Handler(BaseHTTPRequestHandler):
             you = visitor if is_public(visitor) else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
                                         "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you, "cables": CABLES,
-                                        "traces": traces_run()})
+                                        "traces": traces_run(), "version": VERSION})
         m = re.search(r"/api/r/([^/]*)$", path)
         if m:                                            # a saved trace never changes, so browsers may keep it
             r = load_result(m.group(1))
@@ -759,13 +800,21 @@ class Handler(BaseHTTPRequestHandler):
         hit = cached(ip)
         if hit:                                          # no new packets: same answer for everyone for a few minutes
             return self.send_json(200, dict(hit[1], target=target, cached=True, age=int(time.time() - hit[0])))
+        if not start_running(client):
+            return self.fail(429, "busy_you", "You already have a trace running. It will finish in a few seconds.", retry=5)
+        try:
+            return self.run_trace(q, client, target, ip, flag)
+        finally:
+            stop_running(client)
+
+    def run_trace(self, q, client, target, ip, flag):
         if not pow_ok((q.get("pow") or [""])[0][:200], client):
             return self.fail(403, "pow", "The browser check failed or expired. Reload the page and try again.", pow=True)
         reason = check_limits(client, network_of(ip))
         if reason:
-            return self.fail(429, reason[0], reason[1])
+            return self.fail(429, reason[0], reason[1], retry=reason[2])
         if not slots.acquire(blocking=False):
-            return self.fail(503, "busy", "The server is busy running other traces. Try again in a few seconds.")
+            return self.fail(503, "busy", "The server is busy running other traces. Try again in a few seconds.", retry=5)
         src, src_g = source_geo(6 if flag == "-6" else 4)
         loc = Locator(src_g)
         result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "cycles": int(CYCLES)}
