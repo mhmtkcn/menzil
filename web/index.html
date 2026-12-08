@@ -181,6 +181,13 @@
   .path .as { padding: 3px 9px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .path .as b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
   .path i { color: var(--dim); font-style: normal; }
+  .path .ix { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); background: rgba(22,163,74,.08); font-weight: 600; }
+  .rpki { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: help; }
+  .rpki-valid { background: rgba(22,163,74,.13); color: var(--ok); } .rpki-invalid { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+  .rpki-unknown { background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
+  .story { padding: 14px 18px; } .story .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+  .story p { margin: 4px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 80ch; }
+  .ixnote { color: var(--ok); font-size: 12px; margin-top: 2px; }
   .jump { color: var(--amber); font-size: 12px; margin-top: 2px; }
   .cable { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .cable a { color: var(--amber); font-weight: 600; }
@@ -221,9 +228,11 @@
   </section>
 
   <div class="results" id="results" hidden>
+    <div class="card story" id="story" hidden></div>
     <div class="card summary" id="summary"></div>
     <div class="card cmp" id="cmp" hidden></div>
     <div class="card path" id="path" hidden></div>
+    <div class="card path" id="route" hidden></div>
 
     <div class="toolbar">
       <span class="label" data-t="share">Share:</span>
@@ -432,18 +441,62 @@
     if (c.land) parts.push(e(t('cable_land', null, lng)));
     return parts.join(' · ');
   }
-  function netPath(d) {   // networks in the order the packets cross them
-    var out = [], all = [d.source.geo && d.source.geo.as].concat(d.hops.map(function (h) { return h.as || h.asn; }));
-    all.forEach(function (a) { if (a && (!out.length || out[out.length - 1].split(' ')[0] !== a.split(' ')[0])) out.push(a); });
+  function netPath(d) {   // networks and internet exchanges in the order the packets cross them: [{as} | {ix, city}]
+    var out = [], all = [{ as: d.source.geo && d.source.geo.as }].concat(d.hops.map(function (h) { return h.ix ? { ix: h.ix.name, city: h.ix.city } : { as: h.as || h.asn }; }));
+    all.forEach(function (x) {
+      var p = out[out.length - 1], key = x.ix ? 'ix:' + x.ix : x.as && x.as.split(' ')[0];
+      if ((x.ix || x.as) && (!p || (p.ix ? 'ix:' + p.ix : p.as.split(' ')[0]) !== key)) out.push(x);
+    });
+    return out;
+  }
+  function pathText(d) { return netPath(d).map(function (x) { return x.ix ? '[' + x.ix + ']' : x.as; }).join(' → ') || 'unknown'; }
+  function asName(a) {   // "AS15169 Google LLC" -> "Google LLC", "GOOGLE - Google LLC" -> "Google LLC"
+    var p = (a || '').replace(/^AS\d+\s*/, '').split(' - '); if (p.length > 1) p.shift(); return p.join(' - ').slice(0, 48).replace(/\.+$/, '') || a;
+  }
+  function place(g) { var p = g.label.split(', '); return p.length > 1 && p[0] !== p[p.length - 1] ? p[0] + ', ' + p[p.length - 1] : p[0]; }
+
+  /* ---------- the route in a few plain sentences ---------- */
+  function story(d, lng) {
+    var A = answered(d), L = A[A.length - 1], T = function (k, v) { return t(k, v, lng); };
+    if (!L) return [];
+    var src = d.source.geo, dstH = d.hops.filter(function (h) { return h.ip === d.ip; })[0], out = [];
+    var from = src ? place(src) : location.host;
+    var to = dstH && dstH.geo && place(dstH.geo);
+    if (dstH) out.push(to && to !== from ? T('sum_route', { from: from, to: to, ms: ms(dstH.avg) }) : T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg) }));
+    else out.push(T('sum_unreached', { from: from, n: L.hop, where: L.geo ? place(L.geo) : L.ip, ms: ms(L.avg), target: d.target }));
+    var P = netPath(d), N = P.filter(function (x) { return x.as; }), X = P.filter(function (x) { return x.ix; });
+    if (N.length === 1) out.push(T('sum_nets_1', { a: asName(N[0].as) }));
+    else if (N.length === 2) out.push(T('sum_nets_2', { a: asName(N[0].as), b: asName(N[1].as) }));
+    else if (N.length > 2) out.push(T('sum_nets_n', { n: N.length, a: asName(N[0].as), b: asName(N[N.length - 1].as) }));
+    if (X.length) out.push(T('sum_ix', { ix: X.map(function (x) { return x.ix; }).join(', ') }));
+    var C = d.hops.filter(function (h) { return h.cable; }).map(function (h) { var g = h.cable.guesses[0]; return (g.via || [g]).map(function (v) { return v.name; }).join(' + '); })
+      .filter(function (x, i, a) { return a.indexOf(x) === i; });
+    if (C.length === 1) out.push(T('sum_sea', { cable: C[0] }));
+    else if (C.length > 1) out.push(T('sum_sea_n', { cables: C.slice(0, -1).join(', ') + T('and') + C[C.length - 1] }));
+    if (dstH && dstH.geo && src && dstH.best != null) {
+      var dist = km([src.lat, src.lon], [dstH.geo.lat, dstH.geo.lon]), kms = Math.round(dist).toLocaleString(lng || lang);
+      if (dstH.best <= dist / 100 * 2 + 15) out.push(T('sum_ok', { km: kms }));
+      else {
+        var J = jumps(d), worst = null;
+        Object.keys(J).forEach(function (k) { if (J[k].kind === 'slow' && (!worst || J[k].ms > worst.ms)) worst = { n: k, ms: J[k].ms }; });
+        out.push(worst ? T('sum_slow_at', { km: kms, n: worst.n }) : T('sum_slow', { km: kms }));
+      }
+    }
+    if (d.route && d.route.rpki === 'invalid') out.push(T('sum_rpki_bad'));
     return out;
   }
   function comparison(d, o) {
     if (!o || o === d || (o.id && o.id === d.id) || o.target !== d.target) return null;
     var at = null, n = Math.max(d.hops.length, o.hops.length);
     for (var i = 0; i < n; i++) { var a = d.hops[i], b = o.hops[i]; if (!a || !b || (a.ip && b.ip && a.ip !== b.ip)) { at = i + 1; break; } }
-    var asOnly = function (x) { return netPath(x).map(function (a) { return a.split(' ')[0]; }).join(' → '); };
+    var asOnly = function (x) { return netPath(x).map(function (a) { return a.ix || a.as.split(' ')[0]; }).join(' → '); };
     return { at: at, oldMs: lastAnswered(o).avg, newMs: lastAnswered(d).avg, oldHops: o.hops.length, newHops: d.hops.length,
       oldNets: asOnly(o), newNets: asOnly(d), old: o };
+  }
+
+  function routeText(d) {   // "8.8.8.0/24 announced by AS15169 GOOGLE - Google LLC, RPKI valid"
+    var r = d.route; if (!r) return '';
+    return r.prefix + ' announced by AS' + r.asn + (r.holder ? ' ' + r.holder : '') + ', RPKI ' + (r.rpki === 'unknown' ? 'not found' : r.rpki + (r.reason ? ' (' + r.reason.replace('invalid_', 'wrong ') + ')' : ''));
   }
 
   /* ---------- text / markdown report (English, the common language of network tickets) ---------- */
@@ -460,8 +513,8 @@
     var src = d.source.geo ? d.source.geo.label : location.host;
     return ['Menzil traceroute to ' + d.target + (d.target !== d.ip ? ' (' + d.ip + ')' : ''),
       'From ' + (d.source.ip || location.host) + ', ' + src + ' · ' + d.when + ' · ' + d.cycles + ' probes per hop · times in ms',
-      shareUrl(d), 'Networks: ' + (netPath(d).join(' → ') || 'unknown'), '',
-      line(function (c) { return c[1]; })].concat(R.map(function (r) { return line(function (c) { return r[c[0]]; }); })).concat(notes(d)).join('\n');
+      shareUrl(d), 'Networks: ' + pathText(d)].concat(routeText(d) ? ['Destination: ' + routeText(d)] : []).concat(story(d, 'en').length ? ['Summary: ' + story(d, 'en').join(' ')] : []).concat(['',
+      line(function (c) { return c[1]; })]).concat(R.map(function (r) { return line(function (c) { return r[c[0]]; }); })).concat(notes(d)).join('\n');
   }
   function notes(d) {   // English, like the rest of the report
     var J = jumps(d), out = [], c = comparison(d, cmpWith);
@@ -478,7 +531,8 @@
     return ['**Traceroute to `' + d.target + '`**' + (d.target !== d.ip ? ' (`' + d.ip + '`)' : '') + ' from ' + (d.source.geo ? d.source.geo.label : location.host) + (SRC.asn ? ', ' + SRC.asn : '') + ' · ' + d.when + ' · [open map](' + shareUrl(d) + ')', '',
       '| # | Address | Host | Loss | Avg ms | Best / worst | ASN | Location |', '|--:|---|---|--:|--:|--:|---|---|']
       .concat(R.map(function (r) { return '| ' + [r.hop, '`' + r.ip + '`', r.name ? '`' + r.name + '`' : '', r.loss, r.avg, r.best ? r.best + ' / ' + r.worst : '', r.asn, r.loc].join(' | ') + ' |'; }))
-      .concat(['', '**Networks:** ' + (netPath(d).join(' → ') || 'unknown')]).concat(mdNotes(notes(d))).join('\n');
+      .concat(['', '**Networks:** ' + pathText(d)]).concat(routeText(d) ? ['', '**Destination:** ' + routeText(d)] : [])
+      .concat(story(d, 'en').length ? ['', '**Summary:** ' + story(d, 'en').join(' ')] : []).concat(mdNotes(notes(d))).join('\n');
   }
 
   /* ---------- toolbar ---------- */
@@ -632,10 +686,19 @@
 
     var P = netPath(d), pathEl = $('path');
     pathEl.hidden = !P.length;
-    pathEl.innerHTML = '<span class="k">' + esc(t('k_path')) + '</span>' + P.map(function (a) {
-      var sp = a.indexOf(' '), num = sp > 0 ? a.slice(0, sp) : a, nm = sp > 0 ? a.slice(sp + 1) : '';
+    pathEl.innerHTML = '<span class="k">' + esc(t('k_path')) + '</span>' + P.map(function (x) {
+      if (x.ix) return '<span class="as ix" title="' + esc(t('ix_title', { ix: x.ix, city: x.city })) + '">⇄ ' + esc(x.ix) + '</span>';
+      var a = x.as, sp = a.indexOf(' '), num = sp > 0 ? a.slice(0, sp) : a, nm = sp > 0 ? a.slice(sp + 1) : '';
       return '<span class="as" title="' + esc(a) + '"><b>' + esc(num) + '</b>' + (nm ? ' ' + esc(nm) : '') + '</span>';
     }).join('<i>→</i>');
+    var R = d.route, routeEl = $('route');
+    routeEl.hidden = !R;
+    if (R) routeEl.innerHTML = '<span class="k">' + esc(t('k_route')) + '</span><span>' + esc(t('route_line', { prefix: R.prefix, as: 'AS' + R.asn + (R.holder ? ' ' + asName(R.holder) : '') })) + '</span>' +
+      '<span class="rpki rpki-' + esc(R.rpki) + '" title="' + esc(t('rpki_' + R.rpki + '_t')) + '">' + esc(t('rpki_' + R.rpki)) + '</span>' +
+      '<a class="dim" href="https://stat.ripe.net/' + encodeURIComponent(R.prefix) + '" target="_blank" rel="noopener">RIPEstat ↗</a>';
+    var S = d.type === 'start' ? [] : story(d), storyEl = $('story');
+    storyEl.hidden = !S.length;
+    storyEl.innerHTML = '<span class="k">' + esc(t('k_story')) + '</span><p>' + esc(S.join(' ')) + '</p>';
     var C = comparison(d, cmpWith), cmpEl = $('cmp');
     cmpEl.hidden = !C;
     if (C) {
@@ -657,6 +720,7 @@
       var loc = n.geo ? '<span class="loc">' + esc(n.geo.label) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">' + esc(t('private')) + '</span>' : '<span class="dim">—</span>');
       var note = why(n); if (note) loc += '<div class="why">' + esc(note) + '</div>';
       if (!n.src && J[n.hop]) loc += '<div class="jump">' + esc(jumpText(J[n.hop])) + '</div>';
+      if (!n.src && n.ix) loc += '<div class="ixnote">⇄ ' + esc(t('ix_hop', { ix: n.ix.name, city: n.ix.city })) + '</div>';
       if (!n.src && n.cable) loc += '<div class="cable">' + cableText(n.cable, null, true) + ' <span class="m m-estimated" style="margin-left:2px">' + esc(t('m_estimated')) + '</span></div>';
       var was = !n.src && O[n.hop]; if (was && was.ip && n.ip && was.ip !== n.ip) addr += '<div class="was">' + esc(t('was_ip', { ip: was.ip })) + '</div>';
       if (!n.src && n.ip && n.public) loc += '<a class="wrong" href="' + esc(wrongUrl(d, n)) + '" target="_blank" rel="noopener" title="' + esc(t('wrong_title')) + '">' + esc(t('wrong')) + '</a>';

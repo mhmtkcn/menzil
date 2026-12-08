@@ -49,6 +49,12 @@ Every hop on the page shows which method placed it.
 ## The page
 
 - Map with the route, hop table with latency bars, and a plain-text report
+- **In short.** A few plain sentences on top: where the traffic went and how
+  long it took, which networks carried it, where they swapped it, which sea
+  it probably crossed, and whether the delay fits the distance (fiber needs
+  about 1 ms of round trip per 100 km; more than twice that plus 15 ms is
+  called out, with the hop where the extra delay starts). When the target
+  doesn't answer, it says that many servers ignore probes.
 - **Live.** Hops appear on the map as they answer, instead of all at once
   when `mtr` finishes
 - **Big jumps explained.** Where latency rises sharply and stays up, the hop
@@ -66,7 +72,12 @@ Every hop on the page shows which method placed it.
   slack. The best guess is drawn on the map, dashed, with up to two
   runners-up, and the page says when a route over land would fit too.
   Traceroute never sees the cable itself, so this is always labelled a guess.
-- **Networks on the way,** in order: `AS7195 EdgeUno → AS30844 Liquid → …`
+- **Networks on the way,** in order: `AS7195 EdgeUno → ⇄ DE-CIX Frankfurt → AS30844 Liquid → …`.
+  Hops on an internet exchange's peering LAN (from PeeringDB) are shown as
+  the exchange, so you can see where two networks hand traffic over.
+- **Destination route and RPKI.** The address block the target is announced
+  in, the network announcing it, and whether RPKI says that network may
+  announce it (valid, invalid, or no record), from RIPEstat.
 - **Trace to me.** One click traces from the server back to the visitor's
   own connection
 - Copy as text, Markdown or JSON, download a `.txt`, or save the map as a
@@ -215,7 +226,12 @@ because of a limit also carry `retry` (seconds) and a `Retry-After` header.
 
 With `&stream=1` a fresh trace answers with newline-delimited JSON
 (`application/x-ndjson`): one `start` line, `hops` lines with the route so
-far, then `done` with the full result (or `error`). Cached results and
+far, then `done` with the full result (or `error`).
+
+Each public hop carries `ix` (`{name, city, cc}`) when its address is on an
+internet exchange, and a result carries `route`: `{prefix, asn, holder,
+rpki, reason}` with `rpki` one of `valid`, `invalid` or `unknown`, or `null`
+when RIPEstat had no answer. Cached results and
 errors before the trace starts come back as plain JSON, as without it.
 
 ## Test
@@ -230,9 +246,11 @@ every push.
 ## Data sources
 
 - [PeeringDB](https://www.peeringdb.com/) for exchange prefixes and cities,
-  loaded at start
+  loaded at start and refreshed daily
 - [RIPE IPmap](https://ipmap.ripe.net/) for measured locations, queried per
   hop, so it sees the addresses of routers on traced paths (not visitors)
+- [RIPEstat](https://stat.ripe.net/) for the target's announced prefix and
+  RPKI status, queried once per fresh trace with the target address only
 - [DB-IP](https://db-ip.com) IP to City Lite and IP to ASN Lite for
   registered locations and network names. They are kept on your server, so
   lookups don't leave it. Free for any use, including commercial, under

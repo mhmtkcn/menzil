@@ -22,7 +22,7 @@ from cities import CITIES, CODES  # noqa: E402
 import mmdb  # noqa: E402
 import cables  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
 MAX_CONCURRENT = int(os.environ.get("MENZIL_MAX_TRACES", "3"))  # mtr runs at once, server-wide
@@ -63,8 +63,9 @@ CONFIDENT = ("exchange", "router name", "measured")
 
 slots = threading.BoundedSemaphore(MAX_CONCURRENT)
 ipmap_cache, ipmap_lock = {}, threading.Lock()
+route_cache, route_lock = {}, threading.Lock()   # destination prefix and RPKI status from RIPEstat
 ix_nets = []             # [(ip_network, exchange name, city, country)] from PeeringDB
-pool = ThreadPoolExecutor(16)     # RIPE IPmap lookups
+pool = ThreadPoolExecutor(16)     # RIPE IPmap and RIPEstat lookups
 
 
 # ---------------------------------------------------------------- input and limits
@@ -495,16 +496,53 @@ def city_candidate(key, method, detail):
     return {"label": f"{c[0]}, {c[1]}", "countryCode": c[1], "lat": c[2], "lon": c[3], "method": method, "detail": detail}
 
 
-def from_exchange(ip):
+def exchange_of(ip):
+    """The internet exchange whose peering LAN holds this address: {name, city, cc} or None."""
     a = ipaddress.ip_address(ip)
     for net, name, city, cc in ix_nets:
         if a.version == net.version and a in net:
-            key = norm(city)
-            if key == "sanjose" and cc == "CR":
-                key = "sanjosecr"
-            c = city_candidate(key, "exchange", name)
-            return c if c and c["countryCode"] == cc else None
+            return {"name": name, "city": city, "cc": cc}
     return None
+
+
+def from_exchange(ip):
+    ix = exchange_of(ip)
+    if not ix:
+        return None
+    key = norm(ix["city"])
+    if key == "sanjose" and ix["cc"] == "CR":
+        key = "sanjosecr"
+    c = city_candidate(key, "exchange", ix["name"])
+    return c if c and c["countryCode"] == ix["cc"] else None
+
+
+def route_of(ip):
+    """How the destination is announced and whether RPKI allows it, from RIPEstat (cached for a day):
+    {prefix, asn, holder, rpki: valid | invalid | unknown, reason}. None when unknown."""
+    now = time.time()
+    with route_lock:
+        c = route_cache.get(ip)
+        if c and now - c[0] < GEO_TTL:
+            return c[1]
+    base = "https://stat.ripe.net/data/"
+    try:
+        d = fetch_json(f"{base}prefix-overview/data.json?resource={ip}&sourceapp=menzil", 8)["data"]
+        if not d.get("announced") or not d.get("asns"):
+            out = None
+        else:
+            a = d["asns"][0]
+            v = fetch_json(f"{base}rpki-validation/data.json?resource={a['asn']}&prefix={d['resource']}&sourceapp=menzil", 8)["data"]
+            st = (v.get("status") or "unknown").lower()
+            out = {"prefix": d["resource"], "asn": a["asn"], "holder": a.get("holder") or "", "more": len(d["asns"]) - 1,
+                   "rpki": "valid" if st == "valid" else "invalid" if st.startswith("invalid") else "unknown",
+                   "reason": st if st.startswith("invalid_") else None}
+    except Exception:
+        return None                                      # don't cache failures
+    with route_lock:
+        route_cache[ip] = (now, out)
+        if len(route_cache) > 20000:
+            route_cache.clear()
+    return out
 
 
 def from_router_name(name):
@@ -612,6 +650,7 @@ def place_hops(hops, src_pt, registered, ipmaps):
                     g = dict(ag, method="estimated", detail=f"near hop {an}")
                     note = (was + ", but its" if was else "Its") + f" timing matches hop {an}"
             h["geo"], h["note"], h["why"] = g, note, why
+            h["ix"] = exchange_of(h["ip"])
             if g and g["method"] in CONFIDENT:
                 anchor = (g, h["best"], h["hop"])
         h["as"] = reg.get("as") if reg else None
@@ -817,6 +856,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(503, "busy", "The server is busy running other traces. Try again in a few seconds.", retry=5)
         src, src_g = source_geo(6 if flag == "-6" else 4)
         loc = Locator(src_g)
+        route = pool.submit(route_of, ip)               # asked while mtr runs
         result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "cycles": int(CYCLES)}
         live = (q.get("stream") or [""])[0] == "1"     # newline-delimited JSON: hops appear as they answer
         if live:
@@ -837,6 +877,10 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             slots.release()
         result.update(hops=loc.place(hops, final=True), time=int(time.time()))
+        try:
+            result["route"] = route.result(timeout=5)
+        except Exception:
+            result["route"] = None
         rid = save_result(result)
         if rid:
             result["id"] = rid

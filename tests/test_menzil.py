@@ -262,6 +262,61 @@ class Explanations(unittest.TestCase):
         self.assertEqual(out[1]["why"], {"kind": "timing", "hop": 1, "method": None, "label": None})
 
 
+class Exchanges(unittest.TestCase):
+    def setUp(self):
+        self.old = menzil.ix_nets
+        menzil.ix_nets = [(menzil.ipaddress.ip_network("80.81.192.0/21"), "DE-CIX Frankfurt", "Frankfurt", "DE")]
+
+    def tearDown(self):
+        menzil.ix_nets = self.old
+
+    def test_exchange_of(self):
+        self.assertEqual(menzil.exchange_of("80.81.194.10"), {"name": "DE-CIX Frankfurt", "city": "Frankfurt", "cc": "DE"})
+        self.assertIsNone(menzil.exchange_of("8.8.8.8"))
+        self.assertIsNone(menzil.exchange_of("2001:db8::1"))
+
+    def test_hops_are_tagged(self):
+        hops = [{"hop": 1, "ip": "80.81.194.10", "name": None, "public": True, "best": 90.0},
+                {"hop": 2, "ip": "8.8.8.8", "name": None, "public": True, "best": 91.0}]
+        menzil.place_hops(hops, (25.76, -80.19), {}, {})
+        self.assertEqual(hops[0]["ix"]["name"], "DE-CIX Frankfurt")
+        self.assertIsNone(hops[1]["ix"])
+
+
+class Route(unittest.TestCase):
+    def setUp(self):
+        self.old, menzil.route_cache = menzil.fetch_json, {}
+
+    def tearDown(self):
+        menzil.fetch_json = self.old
+        menzil.route_cache = {}
+
+    def fake(self, status, announced=True):
+        def f(url, timeout=8):
+            if "prefix-overview" in url:
+                return {"data": {"resource": "192.0.2.0/24", "announced": announced, "asns": [{"asn": 64500, "holder": "EXAMPLE"}] if announced else []}}
+            return {"data": {"status": status}}
+        menzil.fetch_json = f
+
+    def test_statuses(self):
+        for raw, want, reason in (("valid", "valid", None), ("invalid_asn", "invalid", "invalid_asn"), ("unknown", "unknown", None)):
+            menzil.route_cache = {}
+            self.fake(raw)
+            r = menzil.route_of("192.0.2.1")
+            self.assertEqual((r["prefix"], r["asn"], r["rpki"], r["reason"]), ("192.0.2.0/24", 64500, want, reason))
+
+    def test_not_announced(self):
+        self.fake("valid", announced=False)
+        self.assertIsNone(menzil.route_of("192.0.2.1"))
+
+    def test_failure_not_cached(self):
+        def boom(url, timeout=8):
+            raise OSError("down")
+        menzil.fetch_json = boom
+        self.assertIsNone(menzil.route_of("192.0.2.1"))
+        self.assertNotIn("192.0.2.1", menzil.route_cache)
+
+
 if __name__ == "__main__":
     unittest.main()
 
