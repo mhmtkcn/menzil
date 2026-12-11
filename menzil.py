@@ -22,7 +22,7 @@ from cities import CITIES, CODES  # noqa: E402
 import mmdb  # noqa: E402
 import cables  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
 MAX_CONCURRENT = int(os.environ.get("MENZIL_MAX_TRACES", "3"))  # mtr runs at once, server-wide
@@ -789,6 +789,16 @@ def source_geo(version=4):
     return ip, {"label": label, "city": city, "lat": g["lat"], "lon": g["lon"], "method": "server", "as": g.get("as")}
 
 
+def visitor_info(ip):
+    """Network and registered place of a visitor's address, from the local DB-IP files: {as, place, fam}."""
+    if not ip:
+        return None
+    g = geolocate([ip]).get(ip) or {}
+    city = re.sub(r"\s*\(.*?\)", "", g.get("city") or "")    # "Miami (Coconut Grove)" -> "Miami"
+    place = ", ".join(x for x in (city, g.get("countryCode")) if x)
+    return {"as": g.get("as"), "place": place or None, "fam": ipaddress.ip_address(ip).version}
+
+
 # ---------------------------------------------------------------- http
 class Handler(BaseHTTPRequestHandler):
     server_version = "menzil/" + VERSION
@@ -816,8 +826,16 @@ class Handler(BaseHTTPRequestHandler):
             asn = (g.get("as") or "").split(" ")[0] if g else None
             you = visitor if is_public(visitor) else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
-                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you, "cables": CABLES,
-                                        "traces": traces_run(), "version": VERSION})
+                                        "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you, "you_info": visitor_info(you),
+                                        "cables": CABLES, "traces": traces_run(), "version": VERSION})
+        if path.endswith("/api/ip"):                     # `curl .../mtr/api/ip` prints your address
+            b = (visitor + "\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            return self.wfile.write(b)
         m = re.search(r"/api/r/([^/]*)$", path)
         if m:                                            # a saved trace never changes, so browsers may keep it
             r = load_result(m.group(1))

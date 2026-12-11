@@ -174,8 +174,13 @@
   .wrong { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--dim); opacity: 0; transition: opacity .15s; }
   tr:hover .wrong, .wrong:focus { opacity: 1; } .wrong:hover { color: var(--accent); }
   @media (max-width: 640px) { .wrong { opacity: 1; } .fam button { padding: 7px 7px; } }
-  .chip.me { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-  .chip.me::before { content: "⌂ "; }
+  .myip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 14px 2px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 13px; }
+  .myip .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+  .myip .ip { font: 600 15px var(--mono); color: var(--ink); word-break: break-all; }
+  .myip .meta { color: var(--muted); }
+  .myip .traceme { margin-left: auto; border: 1px solid var(--accent); color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 6px 14px; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+  .myip .traceme:hover { background: var(--accent); color: #fff; }
+  @media (max-width: 640px) { .myip .traceme { margin-left: 0; } }
   .path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 18px; font-size: 13px; }
   .path .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; margin-right: 4px; }
   .path .as { padding: 3px 9px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -223,6 +228,7 @@
       <button class="go" id="go" type="submit"><span data-t="trace">Trace</span> <kbd>↵</kbd></button>
     </form>
     <div class="chips" id="chips"></div>
+    <div class="myip" id="myip" hidden></div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
     <div class="prog" id="prog" aria-hidden="true"><i></i></div>
   </section>
@@ -404,10 +410,24 @@
   function drawChips() {
     var c = $('chips'), r = recent();
     c.innerHTML = '<span>' + esc(r.length ? t('recent') : t('try')) + '</span>';
-    if (SRC.you) { var me = chip(SRC.you, false); me.className = 'chip me'; me.textContent = t('to_me'); me.title = t('to_me_title', { ip: SRC.you }); c.appendChild(me); }
     (r.length ? r : EXAMPLES).forEach(function (s) { c.appendChild(chip(s, r.length)); });
     if (r.length) EXAMPLES.filter(function (s) { return r.indexOf(s) < 0; }).slice(0, 3).forEach(function (s) { c.appendChild(chip(s, false)); });
+    drawMyIp();
   }
+  function drawMyIp() {   // "Your IP address 2800:1e0:… ⧉ · IPv6 · AS7195 EdgeUno · Miami, US   [Trace my IP]"
+    var el = $('myip'), I = SRC.youInfo || {};
+    el.hidden = !SRC.you; if (!SRC.you) return;
+    var bits = ['IPv' + (I.fam || (SRC.you.indexOf(':') >= 0 ? 6 : 4)), I.as, I.place].filter(Boolean);
+    el.innerHTML = '<span class="k">' + esc(t('my_ip')) + '</span><span class="ip">' + esc(SRC.you) +
+      '<button class="cp" type="button" data-copy="' + esc(SRC.you) + '" title="' + esc(t('copy_addr')) + '" aria-label="' + esc(t('copy_addr')) + '">⧉</button></span>' +
+      '<span class="meta">' + bits.map(esc).join(' · ') + '</span>' +
+      '<button class="traceme" type="button" title="' + esc(t('to_me_title', { ip: SRC.you })) + '">' + esc(t('trace_me')) + ' →</button>';
+  }
+  $('myip').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('cp')) copy(SRC.you, t('copied_x', { x: SRC.you }));
+    else if (b.classList.contains('traceme')) start(SRC.you);
+  });
 
   /* ---------- reading the route: big latency jumps, networks, changes since an earlier trace ---------- */
   function answered(d) { return d.hops.filter(function (h) { return h.ip && h.best != null; }); }
@@ -463,7 +483,7 @@
     var from = src ? place(src) : location.host;
     var to = dstH && dstH.geo && place(dstH.geo);
     if (dstH) out.push(to && to !== from ? T('sum_route', { from: from, to: to, ms: ms(dstH.avg) }) : T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg) }));
-    else out.push(T('sum_unreached', { from: from, n: L.hop, where: L.geo ? place(L.geo) : L.ip, ms: ms(L.avg), target: d.target }));
+    else out.push(T(d.ip === SRC.you ? 'sum_unreached_me' : 'sum_unreached', { from: from, n: L.hop, where: L.geo ? place(L.geo) : L.ip, ms: ms(L.avg), target: d.target }));
     var P = netPath(d), N = P.filter(function (x) { return x.as; }), X = P.filter(function (x) { return x.ix; });
     if (N.length === 1) out.push(T('sum_nets_1', { a: asName(N[0].as) }));
     else if (N.length === 2) out.push(T('sum_nets_2', { a: asName(N[0].as), b: asName(N[1].as) }));
@@ -864,17 +884,19 @@
 
   applyLang();
   fetch('api/info').then(function (r) { return r.json(); }).then(function (i) {
-    SRC.asn = i.asn || ''; SRC.label = i.label || ''; SRC.city = i.city || ''; SRC.you = i.you || ''; SRC.cables = !!i.cables;
+    SRC.asn = i.asn || ''; SRC.label = i.label || ''; SRC.city = i.city || ''; SRC.you = i.you || ''; SRC.youInfo = i.you_info || null; SRC.cables = !!i.cables;
     if (i.version) { var v = $('ver'); v.innerHTML = '<a href="https://github.com/mhmtkcn/menzil/releases">Menzil v' + esc(i.version) + '</a>'; v.hidden = false; }
     if (typeof i.traces === 'number') { showCount(i.traces, Math.max(0, i.traces - 400)); traces = i.traces; }
     if (i.contact) CONTACT = /^[^\s@\/]+@[^\s@\/]+$/.test(i.contact) ? 'mailto:' + i.contact : /^https:\/\//.test(i.contact) ? i.contact : CONTACT;
     $('fam').hidden = !i.ipv6;
-    applyLang();
+    applyLang(); drawMyIp();
+    if (wantMe && SRC.you) start(SRC.you);
   }).catch(function () {});
-  var P = new URLSearchParams(location.search);
+  var P = new URLSearchParams(location.search), wantMe = false;
   setFam({ '4': '4', '6': '6' }[P.get('fam')] || '');
   if (P.get('r')) openSaved(P.get('r'), P.get('vs'));
   else if (P.get('host')) start(P.get('host'));
+  else if (P.has('me')) { wantMe = true; prepare(); }
   else { host.focus(); prepare(); }
 })();
 </script>

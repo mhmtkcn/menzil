@@ -78,8 +78,12 @@ Every hop on the page shows which method placed it.
 - **Destination route and RPKI.** The address block the target is announced
   in, the network announcing it, and whether RPKI says that network may
   announce it (valid, invalid, or no record), from RIPEstat.
-- **Trace to me.** One click traces from the server back to the visitor's
-  own connection
+- **What is my IP.** Under the search box: the visitor's address as this
+  server sees it (with a copy button), IPv4 or IPv6, their network and
+  registered city. *Trace my IP* traces from the server back to that
+  connection, and `/mtr/?me` opens the page and starts that trace at once.
+  When the home router doesn't answer, the summary says that's normal.
+  `curl https://your.host/mtr/api/ip` prints just the address.
 - Copy as text, Markdown or JSON, download a `.txt`, or save the map as a
   PNG with a caption
 - **Permanent links.** Every trace is saved under a short id
@@ -216,7 +220,9 @@ Environment variables, set in the systemd unit:
     GET /mtr/api/r/ID                             a saved trace
     GET /mtr/api/info                             where this server is, whether it
                                                   can trace over IPv6, and the
-                                                  visitor's address ("you")
+                                                  visitor's address ("you") with its
+                                                  network and city ("you_info")
+    GET /mtr/api/ip                               the visitor's address as plain text
 
 `N` is a number such that SHA-256 of `CHALLENGE:N` starts with `bits`
 zero bits. Results reused from the last 5 minutes and saved traces don't
