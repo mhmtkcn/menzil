@@ -11,17 +11,22 @@ gzip_vary on;
 location ^~ /mtr/vendor/ {
     alias /var/www/menzil/vendor/;                     # versioned URLs (?v=), so cache them for a year
     add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header X-Content-Type-Options "nosniff" always;
 }
 location ^~ /mtr/ {
     alias /var/www/menzil/;
     index index.html;
     add_header Cache-Control "no-cache" always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self'" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    # Not "no-referrer": OpenStreetMap's tile servers require a Referer. This sends only the site name.
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 }
 location = /mtr/api/info {
     gzip_proxied any;
     proxy_pass http://127.0.0.1:8090;
     proxy_set_header X-Real-IP $remote_addr;
+    add_header X-Content-Type-Options "nosniff" always;
 }
 location ^~ /mtr/api {
     limit_req zone=menzil burst=10 nodelay;
@@ -31,6 +36,7 @@ location ^~ /mtr/api {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_read_timeout 120s;
     gzip_proxied any;
+    add_header X-Content-Type-Options "nosniff" always;
 }
 location @menzilbusy {
     default_type application/json;
