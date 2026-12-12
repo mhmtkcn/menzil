@@ -12,13 +12,15 @@ on a map.
 
 It listens on 127.0.0.1 by default; put nginx (or another proxy) in front.
 """
-import base64, gzip, hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
+import base64, gzip, hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cities import CITIES, CODES  # noqa: E402
+from cities import CITIES  # noqa: E402
+from geo import (KM_PER_MS_RTT, SLACK_KM, city_candidate, describe, fits,  # noqa: E402
+                 from_router_name, km, norm, registered_candidate)
 import mmdb  # noqa: E402
 import cables  # noqa: E402
 
@@ -40,8 +42,6 @@ DB_DIR = os.environ.get("MENZIL_DB_DIR") or os.environ.get("STATE_DIRECTORY", "/
 CITY_DB = os.environ.get("MENZIL_CITY_DB") or os.path.join(DB_DIR, "dbip-city-lite.mmdb")
 ASN_DB = os.environ.get("MENZIL_ASN_DB") or os.path.join(DB_DIR, "dbip-asn-lite.mmdb")
 DB_UPDATE = os.environ.get("MENZIL_DB_UPDATE", "0" if os.environ.get("MENZIL_CITY_DB") else "1") == "1"
-KM_PER_MS_RTT = 100      # light in fiber covers ~200 km per ms one way, so ~100 km per ms of round trip
-SLACK_KM = 50
 HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\.?$")
 UA = "menzil (+https://github.com/mhmtkcn/menzil)"
 # Finished traces are saved so a shared link shows the same result later.
@@ -484,18 +484,6 @@ def load_peeringdb():
             time.sleep(600)
 
 
-def norm(city):
-    city = unicodedata.normalize("NFKD", city or "").encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z]", "", city)
-
-
-def city_candidate(key, method, detail):
-    c = CITIES.get(key)
-    if not c:
-        return None
-    return {"label": f"{c[0]}, {c[1]}", "countryCode": c[1], "lat": c[2], "lon": c[3], "method": method, "detail": detail}
-
-
 def exchange_of(ip):
     """The internet exchange whose peering LAN holds this address: {name, city, cc} or None."""
     a = ipaddress.ip_address(ip)
@@ -545,20 +533,6 @@ def route_of(ip):
     return out
 
 
-def from_router_name(name):
-    """City from codes operators put in router names: mia1, baq1, dfw01, londen12, sao-paulo."""
-    if not name:
-        return None
-    for label in name.lower().split(".")[:-2]:          # ignore the operator's own domain
-        parts = [re.sub(r"\d+$", "", t) for t in re.split(r"[-_]", label)]
-        joined = ["".join(parts[i:j]) for i in range(len(parts)) for j in range(i + 2, min(len(parts), i + 3) + 1)]
-        for tok in joined + parts:                       # multi-word names first ("sao-paulo")
-            tok = re.sub(r"\d+", "", tok)
-            if len(tok) >= 3 and tok in CODES:
-                return city_candidate(CODES[tok], "router name", tok)
-    return None
-
-
 def from_ipmap(ip):
     """Latency-based location from RIPE IPmap (cached for a day)."""
     now = time.time()
@@ -583,33 +557,7 @@ def from_ipmap(ip):
     return loc
 
 
-def registered_candidate(reg):
-    if not reg or reg.get("lat") is None:
-        return None
-    label = ", ".join(dict.fromkeys(x for x in (reg.get("city"), reg.get("regionName"), reg.get("countryCode")) if x))
-    return {"label": label, "countryCode": reg.get("countryCode"), "lat": reg["lat"], "lon": reg["lon"],
-            "method": "registered", "detail": "DB-IP"}
-
-
-def describe(cand):
-    return {"registered": "Registered in ", "measured": "RIPE IPmap says ", "router name": "Its name points to ",
-            "exchange": "PeeringDB lists it in "}.get(cand["method"], "") + cand["label"]
-
-
 # ---------------------------------------------------------------- placement
-def km(a, b):
-    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
-    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
-    return 6371 * 2 * math.asin(math.sqrt(h))
-
-
-def fits(cand, src, rtt):
-    """True if a reply in `rtt` ms could physically come from `cand` (speed of light in fiber)."""
-    if not cand or src is None or rtt is None:
-        return bool(cand)
-    return km(src, (cand["lat"], cand["lon"])) <= rtt * KM_PER_MS_RTT + SLACK_KM
-
-
 def needs_ipmap(hop, src):
     """False when PeeringDB or the router name already places the hop, so RIPE IPmap is not asked."""
     return hop["public"] and not any(fits(c, src, hop.get("best")) for c in (from_exchange(hop["ip"]), from_router_name(hop["name"])) if c)

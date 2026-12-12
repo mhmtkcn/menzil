@@ -14,4 +14,4 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -v -s tests
-      - run: python -m py_compile menzil.py mmdb.py cities.py
+      - run: python -m py_compile menzil.py geo.py mmdb.py cities.py cables.py
