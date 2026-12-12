@@ -46,6 +46,24 @@ as the last confidently placed hop is drawn beside that hop and marked
 
 Every hop on the page shows which method placed it.
 
+## Standards and measurement limitations
+
+Menzil interprets observations produced by `mtr` and external data sources;
+it does not implement an IP router, BGP speaker or RPKI validator.
+
+| Area | IETF references | Menzil scope |
+|---|---|---|
+| IPv4 hop discovery | [RFC 792](https://www.rfc-editor.org/info/rfc792), [RFC 1812](https://www.rfc-editor.org/info/rfc1812) | ICMP and IPv4 router behavior provide the protocol context for `mtr` observations |
+| IPv6 hop discovery | [RFC 8200](https://www.rfc-editor.org/info/rfc8200), [RFC 4443](https://www.rfc-editor.org/info/rfc4443) | IPv6 hop limit and ICMPv6 provide the corresponding IPv6 context |
+| Destination routing | [RFC 4271](https://www.rfc-editor.org/info/rfc4271) | BGP context for routing information reported by RIPEstat |
+| Origin validation | [RFC 6811](https://www.rfc-editor.org/info/rfc6811), [RFC 8481](https://www.rfc-editor.org/info/rfc8481) | Displays external origin-validation results; does not validate RPKI locally |
+
+These standards do not establish the physical location of a router, the
+cable carrying a packet, or its return path. Geographic placement uses
+evidence and timing heuristics, not protocol guarantees. Round-trip latency
+alone does not establish one-way delay, and the observed path can differ
+between measurements.
+
 ## The page
 
 - Map with the route, hop table with latency bars, and a plain-text report
@@ -159,7 +177,7 @@ On Debian or Ubuntu:
 
     apt install mtr-tiny python3
     mkdir -p /opt/menzil /var/www/menzil
-    cp menzil.py mmdb.py cities.py /opt/menzil/
+    cp menzil.py geo.py mmdb.py cities.py cables.py /opt/menzil/
     cp -r web/. /var/www/menzil/
     cp menzil.service /etc/systemd/system/     # set MENZIL_CONTACT
     systemctl enable --now menzil
@@ -245,7 +263,7 @@ errors before the trace starts come back as plain JSON, as without it.
     python3 -m unittest discover -v -s tests
 
 Offline tests for router-name parsing, the speed-of-light check, input
-checks, `mtr` output parsing, hop placement, the browser check, the limits,
+checks, `mtr` output parsing, hop placement and geographic evidence, the browser check, the limits,
 the result cache, the database reader and the cable guesses. They run on
 every push.
 
