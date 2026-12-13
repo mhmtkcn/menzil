@@ -18,6 +18,11 @@ for the night. Each hop is a menzil. It is a sibling of
 [Peyk DNS](https://github.com/mhmtkcn/peyk-dns) and
 [Zamantp](https://github.com/mhmtkcn/zamantp).
 
+> **Before production use.** Use this software at your own risk. We
+> recommend testing each release in a staging environment that mirrors
+> production. In particular, check probe traffic and verify inferred locations
+> against known routes.
+
 ## How it places hops
 
 Most traceroute maps put each router where its IP address is *registered*.
