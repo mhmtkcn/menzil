@@ -11,7 +11,6 @@
     if (url === 'api/info') return Response.json({ you: '192.0.2.4', ipv6: true });
     if (url === 'api/challenge') return Response.json({ bits: 0, challenge: 'fixture' });
     if (url.startsWith('api/r/')) return Response.json(saved.get(url.slice(6)));
-    if (url.startsWith('api/anycast/')) return Response.json({ state: 'unknown', count: 0, probes: [], checked: 1700000000 });
     const q = new URL(url, location.href).searchParams;
     const ip = q.has('me') ? '192.0.2.4' : '192.0.2.1';
     const d = { target: q.get('host') || ip, ip, private: q.has('private'), cycles: 3,
@@ -50,8 +49,6 @@
       node('report').open = false;
       assert(node('host').value === 'example.com', 'URL');
       assert(node('borders').textContent.includes('2 country changes'), 'borders');
-      node('checkAtlas').click(); await wait(100);
-      assert(node('atlasAnswer').textContent.includes('Inconclusive'), 'Atlas');
       document.querySelector('[data-act=again]').click(); await wait(150);
       assert(!node('transport').hidden, 'timeline');
       node('play').click(); await wait(200);
@@ -65,7 +62,7 @@
         assert(document.documentElement.scrollWidth <= innerWidth + 1, 'overflow ' + lang);
       }
       document.querySelector('.traceme').click(); await wait(150);
-      assert(node('machine').hidden && node('anycast').hidden && !location.search, 'privacy');
+      assert(node('machine').hidden && !location.search, 'privacy');
       assert(!localStorage.getItem('menzil-history:/').includes('192.0.2.4'), 'local history');
       document.title = 'PASS';
     } catch (e) { document.title = 'FAIL ' + e.message; }

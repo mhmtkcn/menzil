@@ -97,20 +97,6 @@ between measurements.
   result IDs, targets, times and IP versions per browser and deployment path.
   Clearing a timeline removes its local entries only. No global search of
   saved destinations is exposed. Private and unsaved traces are excluded.
-- **Anycast evidence.** On a saved public result, click *Check RIPE Atlas*
-  to send the destination IP to the [RIPE Atlas API](https://atlas.ripe.net/docs/apis/rest-api-reference/measurements/).
-  This reads current public ping results, even when viewing an older trace.
-  No API key, new measurements or Atlas credits are required. Up to two
-  running measurements and 80 fast probes per measurement are considered.
-  Each probe needs at least two replies from the exact IP in the past hour.
-  Paired observations must be within five minutes. A pair conflicts if probe
-  separation through Earth exceeds 150 km × the sum of median RTTs in ms,
-  plus 300 km of allowance. One conflict suggests possible anycast. A second
-  conflict sharing neither probe suggests likely anycast. Probe positions,
-  clock errors, proxies or routing changes can mislead this heuristic.
-  Probe countries are not serving sites. Insufficient evidence never rules
-  out anycast. Responses are cached for 15 minutes, with at most six new
-  lookups per minute and two simultaneous lookups across the instance.
 - **Live.** The map updates as hops answer. The table and analysis appear
   once the trace finishes. Plain text is generated on demand. All optional
   RIPE IPmap and RIPEstat lookups share one second of waiting after `mtr`
@@ -227,7 +213,7 @@ On Debian or Ubuntu:
 
     apt install mtr-tiny python3
     mkdir -p /opt/menzil /var/www/menzil
-    cp menzil.py geo.py mmdb.py cities.py cables.py atlas_evidence.py /opt/menzil/
+    cp menzil.py geo.py mmdb.py cities.py cables.py /opt/menzil/
     cp -r web/. /var/www/menzil/
     cp menzil.service /etc/systemd/system/     # set MENZIL_CONTACT
     systemctl enable --now menzil
@@ -288,7 +274,6 @@ Environment variables, set in the systemd unit:
     GET /mtr/api?me=1&pow=CHALLENGE:N            private trace to the visitor
     Add &private=1 to skip cache reads, writes and saving for any target.
     Add &fresh=1 to request a new sample and update the public cache.
-    GET /mtr/api/anycast/ID                      current evidence for a saved public result
     GET /mtr/api/r/ID                             a saved trace
     GET /mtr/api/info                             where this server is, whether it
                                                   can trace over IPv6, and the

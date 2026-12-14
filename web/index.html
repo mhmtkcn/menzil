@@ -212,7 +212,7 @@
   .tools .dim, #frame { font-size: 13px; color: var(--muted); }
   #clearHistory { margin-left: auto; }
   #scrub { flex: 1; min-width: 76px; accent-color: var(--accent); }
-  #atlasAnswer, #changes, #borders b { overflow-wrap: anywhere; }
+  #changes, #borders b { overflow-wrap: anywhere; }
   #borders b { white-space: normal; line-height: 1.7; }
   #borders { flex-wrap: wrap; }
   #machine small { display: block; margin-top: 6px; }
@@ -256,14 +256,6 @@
     <div class="card cmp" id="metrics" hidden></div>
     <div class="card cmp" id="cmp" hidden></div>
     <div class="card path" id="borders"></div>
-    <div class="card story" id="anycast" hidden>
-      <div class="tools">
-        <b>Anycast</b>
-        <button id="checkAtlas" class="iconbtn" type="button" data-t="check_atlas"></button>
-        <span class="dim" data-t="atlas_note"></span>
-      </div>
-      <p id="atlasAnswer" role="status"></p>
-    </div>
     <div class="card path" id="path" hidden></div>
     <div class="card path" id="route" hidden></div>
 
@@ -753,46 +745,6 @@
       (notes.length ? '<span class="dim">' + esc(notes.join(' · ')) + '</span>' : '');
   }
 
-  var atlasId = null, atlasResult = null, atlasPending = false;
-  function drawAtlas(d) {
-    if (atlasId !== d.id) { atlasId = d.id; atlasResult = null; atlasPending = false; }
-    $('anycast').hidden = !d.id || d.private || d.ip === SRC.you || d.type === 'start';
-    $('checkAtlas').disabled = atlasPending;
-    var box = $('atlasAnswer'), a = atlasResult;
-    box.hidden = !atlasPending && !a;
-    if (atlasPending || !a || a.failed) {
-      box.textContent = atlasPending ? t('atlas_loading') : a ? t('atlas_error') : '';
-      return;
-    }
-    var lines = [t('atlas_' + a.state), t('probe_count', { n: a.count }), localTime(a.checked)];
-    if (a.probes.length) {
-      lines.push(a.probes.map(function (p) {
-        return Journey.flag(p.cc) + ' #' + p.probe + ' · ' + ms(p.ms) + ' ms';
-      }).join(' / '));
-      lines.push(t('separation', { distance: a.distance, reach: a.reach }));
-    }
-    box.textContent = lines.join(' · ');
-    if (a.measurement) {
-      var link = document.createElement('a');
-      link.href = 'https://atlas.ripe.net/measurements/' + Number(a.measurement) + '/';
-      link.textContent = ' RIPE Atlas #' + a.measurement + ' ↗';
-      link.target = '_blank'; link.rel = 'noopener noreferrer'; box.appendChild(link);
-    }
-  }
-  $('checkAtlas').addEventListener('click', async function () {
-    if (!last || !last.id || last.private || atlasPending || go.disabled) return;
-    var d = last;
-    atlasPending = true; drawAtlas(d);
-    var answer;
-    try {
-      var x = await getJSON('api/anycast/' + encodeURIComponent(d.id));
-      if (x.ok && x.j && Array.isArray(x.j.probes)) answer = x.j;
-    } catch (_) {}
-    if (atlasId !== d.id) return;
-    if (!last || d.id !== last.id) { atlasPending = false; return; }
-    atlasResult = answer || { failed: true }; atlasPending = false; drawAtlas(last);
-  });
-
   /* Keep only pointers locally. No API enumerates another visitor's saved IDs. */
   var historyKey = 'menzil-history:' + location.pathname;
   var records = [], frames = [], frameIndex = -1, playing = false, playTimer, generation = 0;
@@ -894,7 +846,6 @@
     var C = comparison(d, cmpWith);
     drawSummary(d, pts);
     drawBorders(d);
-    drawAtlas(d);
     drawTimeline(d, C);
     drawPath(d);
     drawComparison(d, C);
