@@ -75,6 +75,7 @@
   /* status + progress */
   .status { margin: 18px 0 0; min-height: 24px; color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 10px; }
   .status.err { color: var(--warn); }
+  .status:empty { min-height: 0; margin-top: 8px; }
   .prog { height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; visibility: hidden; }
   .prog.on { visibility: visible; } .prog i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s linear; }
 
@@ -82,13 +83,14 @@
   .results.live > :not(.mapcard) { display: none; }
   .results { display: grid; gap: 16px; margin: 16px 0 40px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
-  .summary { display: grid; grid-template-columns: repeat(5, 1fr); overflow: hidden; }
+  .summary { display: grid; grid-template-columns: 1.4fr repeat(5, 1fr); overflow: hidden; }
   .summary > div { padding: 14px 18px; border-left: 1px solid var(--line); min-width: 0; }
   .summary > div:first-child { border-left: 0; }
   .summary .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
   .summary .v { font-size: 22px; font-weight: 700; letter-spacing: -.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .summary .v small { font-size: 13px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
-  .summary .target .v { font-family: var(--mono); font-size: 17px; padding-top: 4px; }
+  .summary .target .v { font-family: var(--mono); font-size: 17px; padding-top: 4px; white-space: normal; overflow-wrap: anywhere; }
+  .summary .target .v small { display: block; font-size: 12px; }
 
   .privacy { display: block; margin: 12px 0; color: var(--muted); font-size: 14px; }
   .privacy input { accent-color: var(--accent); vertical-align: middle; }
@@ -167,6 +169,26 @@
   details.report summary .hint { font-weight: 400; color: var(--dim); font-size: 13px; }
   pre#txt { margin: 0; padding: 16px 18px; border-top: 1px solid var(--line); background: var(--panel2); font: 12.5px/1.6 var(--mono); overflow-x: auto; white-space: pre; border-radius: 0 0 18px 18px; }
 
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  h2.k { margin: 0; }
+  #metrics { border-color: var(--line); }
+  thead th { white-space: nowrap; }
+  .verdict { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
+  .verdict.v-good { background: rgba(22,163,74,.13); color: var(--ok-ink); }
+  .verdict.v-ok { background: var(--accent-soft); color: var(--accent); }
+  .verdict.v-slow { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--ink); }
+  .chip .tag { margin-left: 6px; color: var(--muted); font-family: var(--font, inherit); font-size: 11px; }
+  .privacy small { font-size: 13px; }
+  .wrap:has(.results:not([hidden])) h1 { font-size: clamp(24px, 3vw, 30px); margin: 8px 0 6px; }
+  .wrap:has(.results:not([hidden])) .sub { display: none; }
+  details.howcard > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; list-style: none; }
+  details.howcard > summary::-webkit-details-marker { display: none; }
+  details.howcard > summary::before { content: "▸ "; color: var(--dim); }
+  details.howcard[open] > summary::before { content: "▾ "; }
+  details.howcard .how { padding: 0 12px 12px; }
+  .pin.flash { animation: flash 1.2s ease-out 1; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 0 var(--accent); } 40% { box-shadow: 0 0 0 10px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .pin.flash { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
   .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
   .how div { padding: 12px 14px; font-size: 13px; color: var(--muted); }
   .how b { display: block; margin-bottom: 2px; }
@@ -274,6 +296,7 @@
           <button class="menuitem" role="menuitem" type="button" data-act="json"><svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span data-t="copy_json">Copy JSON</span></button>
           <button class="menuitem" role="menuitem" type="button" data-act="download"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-t="download">Download .txt</span></button>
           <button class="menuitem" role="menuitem" type="button" data-act="image"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/></svg><span data-t="save_image">Save map image</span></button>
+          <button class="menuitem" role="menuitem" type="button" data-act="preview"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span data-t="preview_report">Preview report</span></button>
         </div>
       </details>
       <div class="spacer"></div>
@@ -282,6 +305,7 @@
     </div>
 
     <div class="card mapcard" id="mapcard">
+      <h2 class="sr-only" data-t="k_map">Map</h2>
       <div id="map"></div>
       <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span><span id="legend-cable" hidden><i class="dot" style="border-radius:0;height:0;border-top:3px dashed var(--amber)"></i><span data-t="cable_legend">possible cable</span></span></div>
     </div>
@@ -294,7 +318,7 @@
 
     <section id="machine" class="card story" hidden>
       <div class="tools">
-        <b data-t="machine"></b>
+        <h2 class="k" data-t="machine"></h2>
         <span id="frame"></span>
         <button type="button" class="iconbtn" id="clearHistory" data-t="forget"></button>
       </div>
@@ -317,19 +341,22 @@
       </div>
     </div>
 
+    <details class="card howcard" id="howcard">
+      <summary data-t="how_title">How each location was found</summary>
+    <div class="how">
+      <div class="card"><b><span class="m m-exchange" style="margin:0" data-t="m_exchange">exchange</span></b><span data-t-html="how_exchange">Address belongs to an internet exchange in <a href="https://www.peeringdb.com/">PeeringDB</a>.</span></div>
+      <div class="card"><b><span class="m m-router" style="margin:0" data-t="m_router">router name</span></b><span data-t-html="how_router">City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</span></div>
+      <div class="card" id="measuredInfo" hidden><b><span class="m m-measured" style="margin:0" data-t="m_measured">measured</span></b><span data-t-html="how_measured">Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</span></div>
+      <div class="card"><b><span class="m m-estimated" style="margin:0" data-t="m_estimated">estimated</span></b><span data-t-html="how_estimated">Answers as fast as an earlier hop, so it sits beside it.</span></div>
+      <div class="card"><b><span class="m m-registered" style="margin:0" data-t="m_registered">registered</span></b><span data-t-html="how_registered">Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</span></div>
+    </div>
+    </details>
     <details class="card report" id="report">
       <summary><span data-t="report">Plain-text report</span> <span class="hint" data-t="report_hint">ready to paste into a ticket, chat or email</span></summary>
       <pre id="txt"></pre>
     </details>
   </div>
 
-  <section class="how" aria-label="How each location was found">
-    <div class="card"><b><span class="m m-exchange" style="margin:0" data-t="m_exchange">exchange</span></b><span data-t-html="how_exchange">Address belongs to an internet exchange in <a href="https://www.peeringdb.com/">PeeringDB</a>.</span></div>
-    <div class="card"><b><span class="m m-router" style="margin:0" data-t="m_router">router name</span></b><span data-t-html="how_router">City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</span></div>
-    <div class="card" id="measuredInfo" hidden><b><span class="m m-measured" style="margin:0" data-t="m_measured">measured</span></b><span data-t-html="how_measured">Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</span></div>
-    <div class="card"><b><span class="m m-estimated" style="margin:0" data-t="m_estimated">estimated</span></b><span data-t-html="how_estimated">Answers as fast as an earlier hop, so it sits beside it.</span></div>
-    <div class="card"><b><span class="m m-registered" style="margin:0" data-t="m_registered">registered</span></b><span data-t-html="how_registered">Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</span></div>
-  </section>
   <div class="counter" id="counter" hidden><i></i><span id="counter-text"></span></div>
   <footer data-t-html="footer">Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Public results may be saved, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. <a href="https://db-ip.com">IP Geolocation by DB-IP</a>. Misuse or a problem with a trace? <a class="contact" href="https://github.com/mhmtkcn/menzil/issues">Contact the operator</a>.</footer>
 </div>
@@ -379,6 +406,8 @@
     $('live').textContent = t('live', { place: place });
     $('sub').innerHTML = t('sub', { from: SRC.city ? t('from_city', { city: esc(SRC.city) }) : t('from_server') });
     $('legend-start').textContent = SRC.city || t('start');
+    if (matchMedia('(hover: none)').matches) document.querySelector('[data-t="hops_note"]').textContent = t('hops_note_touch');
+    var pm = t('private_mode').split(' · '); document.querySelector('.privacy span').innerHTML = esc(pm[0]) + (pm[1] ? ' <small class="dim">· ' + esc(pm[1]) + '</small>' : '');
     showCount(traces);
     drawChips();
     if (last) { render(last, true); }
@@ -453,18 +482,20 @@
   $('fam').addEventListener('click', function (e) { var b = e.target.closest('button[data-fam]'); if (b) { setFam(b.getAttribute('data-fam')); host.focus(); } });
 
   /* ---------- example + recent chips ---------- */
-  var EXAMPLES = ['google.com', '8.8.8.8', 'bbc.co.uk', 'edgeuno.com', 'uol.com.br'];
+  var EXAMPLES = [['google.com', 'ex_cdn'], ['8.8.8.8', 'ex_dns'], ['edgeuno.com', ''], ['uol.com.br', '🇧🇷'], ['www.gov.za', 'ex_far'], ['2001:4860:4860::8888', 'IPv6']];
+  function examples() { return EXAMPLES.filter(function (x) { return x[1] !== 'IPv6' || !$('fam').hidden; }); }
   function recent() { try { return JSON.parse(localStorage.getItem('mtr-recent') || '[]'); } catch (e) { return []; } }
   function remember(s) { var r = recent().filter(function (x) { return x !== s; }); r.unshift(s); try { localStorage.setItem('mtr-recent', JSON.stringify(r.slice(0, 5))); } catch (e) {} drawChips(); }
-  function chip(s, isRecent) {
+  function chip(s, isRecent, tag) {
     var b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (isRecent ? ' recent' : ''); b.textContent = s;
+    if (tag) { var g = document.createElement('span'); g.className = 'tag'; g.textContent = /^ex_/.test(tag) ? t(tag) : tag; b.appendChild(g); }
     b.addEventListener('click', function () { host.value = s; start(s); }); return b;
   }
   function drawChips() {
     var c = $('chips'), r = recent();
     c.innerHTML = '<span>' + esc(r.length ? t('recent') : t('try')) + '</span>';
-    (r.length ? r : EXAMPLES).forEach(function (s) { c.appendChild(chip(s, r.length)); });
-    if (r.length) EXAMPLES.filter(function (s) { return r.indexOf(s) < 0; }).slice(0, 3).forEach(function (s) { c.appendChild(chip(s, false)); });
+    if (r.length) r.forEach(function (s) { c.appendChild(chip(s, true)); });
+    examples().filter(function (x) { return r.indexOf(x[0]) < 0; }).slice(0, r.length ? 3 : 6).forEach(function (x) { c.appendChild(chip(x[0], false, x[1])); });
     drawMyIp();
   }
   function drawMyIp() {   // "Your IP address 2800:1e0:… ⧉ · IPv6 · AS7195 EdgeUno · Miami, US   [Trace my IP]"
@@ -524,7 +555,10 @@
   }
   function pathText(d) { return netPath(d).map(function (x) { return x.ix ? '[' + x.ix + ']' : x.as; }).join(' → ') || 'unknown'; }
   function asName(a) {   // "AS15169 Google LLC" -> "Google LLC", "GOOGLE - Google LLC" -> "Google LLC"
-    var p = (a || '').replace(/^AS\d+\s*/, '').split(' - '); if (p.length > 1) p.shift(); return p.join(' - ').slice(0, 48).replace(/\.+$/, '') || a;
+    var p = (a || '').replace(/^AS\d+\s*/, '').split(' - '); if (p.length > 1) p.shift();
+    var n = p.join(' - ').slice(0, 48).replace(/\.+$/, '') || a;
+    if (/[A-Z]{4}/.test(n) && n === n.toUpperCase()) n = n.replace(/[A-Z]{4,}/g, function (w) { return w[0] + w.slice(1).toLowerCase(); });
+    return n;
   }
   function locationLabel(g) {
     if (!g.countryCode) return g.label;
@@ -560,6 +594,14 @@
     }
     if (d.route && d.route.rpki === 'invalid') out.push(T('sum_rpki_bad'));
     return out;
+  }
+  /* One plain judgment: how close the destination latency is to light in fiber. */
+  function verdict(d, lng) {
+    var e = MenzilMetrics.efficiency(d); if (!e || e.extra == null || e.direct < 50) return null;
+    var avg = e.floor + e.extra, x = avg / e.floor;
+    if (e.extra <= 15 || x <= 1.6) return { kind: 'good', text: t('v_direct', null, lng) };
+    if (x <= 2.5) return { kind: 'ok', text: t('v_ok', null, lng) };
+    return { kind: 'slow', text: t('v_detour', { x: x < 10 ? x.toFixed(1) : Math.round(x) }, lng) };
   }
   function comparison(d, o) {
     var c = MenzilMetrics.compare(d, o);
@@ -617,6 +659,7 @@
     var b = e.target.closest('button[data-act]'); if (!b || !last) return;
     var a = b.getAttribute('data-act');
     $('export').open = false;
+    if (a === 'preview') { $('report').open = true; $('report').scrollIntoView({ block: 'start' }); return; }
     if (last.private && a !== 'again' && a !== 'dual' && !window.confirm(t('export_warning'))) return;
     if (a === 'text') copy(textReport(last), t('t_text'));
     else if (a === 'md') copy(mdReport(last), t('t_md'));
@@ -773,8 +816,9 @@
   function routeLabel(d, b) { return (b || Journey.borders(d)).route.map(Journey.flag).join(' → '); }
   function drawBorders(d) {
     var b = Journey.borders(d);
+    $('borders').hidden = !b.crossings && !b.returns && !b.partial;
     var notes = [b.returns && t('return_home'), b.partial && t('geo_gap'), b.weak && t('weak_geo')].filter(Boolean);
-    $('borders').innerHTML = '<span class="k">' + esc(t('borders')) + '</span><b>' + esc(routeLabel(d, b)) + '</b>' +
+    $('borders').innerHTML = '<h2 class="k">' + esc(t('borders')) + '</h2><b>' + esc(routeLabel(d, b)) + '</b>' +
       '<span>' + esc(t('transitions', { n: b.crossings })) + '</span>' +
       (notes.length ? '<span class="dim">' + esc(notes.join(' · ')) + '</span>' : '');
   }
@@ -811,7 +855,7 @@
   function drawTimeline(d, c) {
     frames = Journey.timeline(records, d);
     frameIndex = frames.findIndex(function (x) { return x.id === d.id; });
-    $('machine').hidden = frameIndex < 0 || d.ip === SRC.you;
+    $('machine').hidden = frameIndex < 0 || d.ip === SRC.you || frames.length < 2;
     if ($('machine').hidden) return;
     $('frame').textContent = (frameIndex + 1) + ' / ' + frames.length + ' · ' + localTime(d.time);
     $('transport').hidden = frames.length < 2;
@@ -878,6 +922,7 @@
     if (live) return;
 
     var C = comparison(d, cmpWith);
+    document.title = d.target + ' · ' + t(d.hops.length === 1 ? 'n_hops_one' : 'n_hops', { n: d.hops.length }) + ' · Menzil';
     drawSummary(d, pts);
     drawBorders(d);
     drawTimeline(d, C);
@@ -911,26 +956,28 @@
       '<div><div class="k">' + esc(t(reached ? 'avg_rtt' : 'last_rtt')) + '</div><div class="v">' + (lastA.avg != null ? ms(lastA.avg) + ' <small>ms</small>' : '—') + '</div></div>' +
       '<div><div class="k">' + esc(t('k_hops')) + '</div><div class="v">' + d.hops.length + ' <small>' + esc(reached ? t('reached') : t('not_reached')) + '</small></div></div>' +
       '<div><div class="k">' + esc(t('mapped')) + '</div><div class="v">' + (pts.length > 1 ? Math.round(dist).toLocaleString(lang) + ' <small>km</small>' : '—') + '</div></div>' +
-      '<div><div class="k">' + esc(t('k_cn')) + '</div><div class="v">' + Object.keys(countries).length + ' <small>·</small> ' + Object.keys(nets).length + '</div></div>';
+      '<div><div class="k">' + esc(t('k_countries')) + '</div><div class="v">' + Object.keys(countries).length + '</div></div>' +
+      '<div><div class="k">' + esc(t('k_networks')) + '</div><div class="v">' + Object.keys(nets).length + '</div></div>';
 
   }
 
   function drawPath(d) {
     var P = netPath(d), pathEl = $('path');
     pathEl.hidden = !P.length;
-    pathEl.innerHTML = '<span class="k">' + esc(t('k_path')) + '</span>' + P.map(function (x) {
+    pathEl.innerHTML = '<h2 class="k">' + esc(t('k_path')) + '</h2>' + P.map(function (x) {
       if (x.ix) return '<span class="as ix" title="' + esc(t('ix_title', { ix: x.ix, city: x.city })) + '">⇄ ' + esc(x.ix) + '</span>';
       var a = x.as, sp = a.indexOf(' '), num = sp > 0 ? a.slice(0, sp) : a, nm = sp > 0 ? a.slice(sp + 1) : '';
       return '<span class="as" title="' + esc(a) + '"><b>' + esc(num) + '</b>' + (nm ? ' ' + esc(nm) : '') + '</span>';
     }).join('<i>→</i>');
     var R = d.route, routeEl = $('route');
     routeEl.hidden = !R;
-    if (R) routeEl.innerHTML = '<span class="k">' + esc(t('k_route')) + '</span><span>' + esc(t('route_line', { prefix: R.prefix, as: 'AS' + R.asn + (R.holder ? ' ' + asName(R.holder) : '') })) + '</span>' +
+    if (R) routeEl.innerHTML = '<h2 class="k">' + esc(t('k_route')) + '</h2><span>' + esc(t('route_line', { prefix: R.prefix, as: 'AS' + R.asn + (R.holder ? ' ' + asName(R.holder) : '') })) + '</span>' +
       '<span class="rpki rpki-' + esc(R.rpki) + '" title="' + esc(t('rpki_' + R.rpki + '_t')) + '">' + esc(t('rpki_' + R.rpki)) + '</span>' +
       '<a class="dim" href="https://stat.ripe.net/' + encodeURIComponent(R.prefix) + '" target="_blank" rel="noopener">RIPEstat ↗</a>';
     var S = story(d), storyEl = $('story');
     storyEl.hidden = !S.length;
-    storyEl.innerHTML = '<span class="k">' + esc(t('k_story')) + '</span><p>' + esc(S.join(' ')) + '</p>';
+    var V = verdict(d);
+    storyEl.innerHTML = '<h2 class="k">' + esc(t('k_story')) + (V ? '<span class="verdict v-' + V.kind + '">' + esc(V.text) + '</span>' : '') + '</h2><p>' + esc(S.join(' ')) + '</p>';
   }
 
   function drawComparison(d, C) {
@@ -966,7 +1013,6 @@
       var num = '<span class="hopnum' + (n.src ? ' src' : noReply ? ' none' : isDst ? ' dst' : '') + '">' + (n.src ? 'S' : n.hop) + '</span>';
       var addr = noReply ? '<span class="dim">' + esc(t('no_reply')) + '</span>' : '<span class="ip">' + esc(n.ip) + '<button class="cp" type="button" data-copy="' + esc(n.ip) + '" title="' + esc(t('copy_addr')) + '" aria-label="' + esc(t('copy_addr')) + ' ' + esc(n.ip) + '">⧉</button></span>' + (n.name ? '<div class="name">' + esc(n.name) + '</div>' : '');
       var loc = n.geo ? '<span class="loc">' + esc(locationLabel(n.geo)) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">' + esc(t('private')) + '</span>' : '<span class="dim">—</span>');
-      if (!n.src && n.geo && n.geo.method) loc += '<div class="why">' + esc(t(weak(n.geo) ? 'weak_geo' : 'strong_geo')) + '</div>';
       var note = why(n); if (note) loc += '<div class="why">' + esc(note) + '</div>';
       if (!n.src && J[n.hop]) loc += '<div class="jump">' + esc(jumpText(J[n.hop])) + '</div>';
       if (!n.src && n.ix) loc += '<div class="ixnote">⇄ ' + esc(t('ix_hop', { ix: n.ix.name, city: n.ix.city })) + '</div>';
@@ -980,7 +1026,7 @@
         '<td class="num">' + lat + '</td><td class="num hide-sm dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
       var mk = markersByHop[n.src ? 0 : n.hop];
       if (mk) {
-        var show = function () { map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); $('map').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); };
+        var show = function () { map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); var pin = mk.getElement() && mk.getElement().querySelector('.pin'); if (pin) { pin.classList.remove('flash'); void pin.offsetWidth; pin.classList.add('flash'); } $('map').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); };
         tr.className = 'clickable'; tr.tabIndex = 0;
         tr.addEventListener('click', function (e) { if (e.target.closest('.cp, .wrong')) return; show(); });
         tr.addEventListener('keydown', function (e) { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(); } });
@@ -1071,11 +1117,12 @@
     record(d);
     render(d, liveN ? 'grow' : false);
     if (!d.private && d.target !== SRC.you) remember(d.target);
-    $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    ($('story').hidden ? $('mapcard') : $('story')).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }
 
-  var current = '';
+  var current = '', baseTitle = document.title;
   function start(target, fm, vs) {
+    document.title = baseTitle;
     if (go.disabled || coolTimer) return;
     stopReplay();
     target = MenzilMetrics.target(target || '');
