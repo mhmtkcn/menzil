@@ -111,8 +111,11 @@ between measurements.
   Probe countries are not serving sites. Insufficient evidence never rules
   out anycast. Responses are cached for 15 minutes, with at most six new
   lookups per minute and two simultaneous lookups across the instance.
-- **Live.** Hops appear on the map as they answer, instead of all at once
-  when `mtr` finishes
+- **Live.** The map updates as hops answer. The table and analysis appear
+  once the trace finishes. Plain text is generated on demand. All optional
+  RIPE IPmap and RIPEstat lookups share one second of waiting after `mtr`
+  exits. Slow upstreams can leave the saved result with fewer measured
+  locations or no route metadata. The probe count and timing are unchanged.
 - **Big jumps explained.** Where latency rises sharply and stays up, the hop
   says so: a long-haul link (London to Cape Town, about 9,700 km), or far
   more delay than the distance needs (a detour or a busy link). Routers that

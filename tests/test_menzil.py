@@ -265,7 +265,7 @@ class Explanations(unittest.TestCase):
 class Exchanges(unittest.TestCase):
     def setUp(self):
         self.old = menzil.ix_nets
-        menzil.ix_nets = [(menzil.ipaddress.ip_network("80.81.192.0/21"), "DE-CIX Frankfurt", "Frankfurt", "DE")]
+        menzil.ix_nets = menzil.index_exchanges([(menzil.ipaddress.ip_network("80.81.192.0/21"), "DE-CIX Frankfurt", "Frankfurt", "DE")])
 
     def tearDown(self):
         menzil.ix_nets = self.old

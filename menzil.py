@@ -25,7 +25,8 @@ import mmdb  # noqa: E402
 import cables  # noqa: E402
 import atlas_evidence  # noqa: E402
 
-VERSION = "1.5.0-beta.1"
+VERSION = "1.5.0-beta.2"
+ENRICH_SECONDS = 1.0  # shared post-mtr wait for optional IPmap and RIPEstat data
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
 MAX_CONCURRENT = int(os.environ.get("MENZIL_MAX_TRACES", "3"))  # mtr runs at once, server-wide
@@ -65,7 +66,7 @@ CONFIDENT = ("exchange", "router name", "measured")
 slots = threading.BoundedSemaphore(MAX_CONCURRENT)
 ipmap_cache, ipmap_lock = {}, threading.Lock()
 route_cache, route_lock = {}, threading.Lock()   # destination prefix and RPKI status from RIPEstat
-ix_nets = []             # [(ip_network, exchange name, city, country)] from PeeringDB
+ix_nets = {4: (), 6: ()}   # immutable snapshots, replaced on a successful refresh
 pool = ThreadPoolExecutor(16)     # RIPE IPmap and RIPEstat lookups
 
 
@@ -462,6 +463,15 @@ def keep_cables_fresh():
         time.sleep(24 * 3600)
 
 
+def index_exchanges(networks):
+    """Group by address family and mask, most specific match first."""
+    groups = {4: {}, 6: {}}
+    for net, name, city, cc in networks:
+        by_prefix = groups[net.version].setdefault(int(net.netmask), {})
+        by_prefix.setdefault(int(net.network_address), {"name": name, "city": city, "cc": cc})
+    return {v: sorted(masks.items(), reverse=True) for v, masks in groups.items()}
+
+
 def load_peeringdb():
     """Refresh internet exchange prefixes from PeeringDB once a day."""
     global ix_nets
@@ -479,7 +489,7 @@ def load_peeringdb():
                     except ValueError:
                         pass
             if nets:
-                ix_nets = nets
+                ix_nets = index_exchanges(nets)
             time.sleep(24 * 3600)
         except Exception:
             time.sleep(600)
@@ -488,9 +498,11 @@ def load_peeringdb():
 def exchange_of(ip):
     """The internet exchange whose peering LAN holds this address: {name, city, cc} or None."""
     a = ipaddress.ip_address(ip)
-    for net, name, city, cc in ix_nets:
-        if a.version == net.version and a in net:
-            return {"name": name, "city": city, "cc": cc}
+    value = int(a)
+    for mask, by_prefix in ix_nets[a.version]:
+        ix = by_prefix.get(value & mask)
+        if ix:
+            return ix
     return None
 
 
@@ -603,6 +615,7 @@ def place_hops(hops, src_pt, registered, ipmaps):
             if g and g["method"] in CONFIDENT:
                 anchor = (g, h["best"], h["hop"])
         h["as"] = reg.get("as") if reg else None
+        h["asn"] = h["as"].split()[0] if h["as"] else h.get("asn")
     return hops
 
 
@@ -650,11 +663,9 @@ class RawTrace:
             ip, rtts, sent = self.ip.get(pos), self.rtts.get(pos, []), self.sent.get(pos, 0)
             public = bool(ip) and ipaddress.ip_address(ip).is_global
             name = self.name.get(pos)
-            a = asn_db.get(ip) if public else None
-            num = (a or {}).get("autonomous_system_number")
             # Mean absolute difference of consecutive successful RTT samples (ms).
             jitter = sum(abs(b - a) for a, b in zip(rtts, rtts[1:])) / (len(rtts) - 1) if len(rtts) > 1 else None
-            out.append({"jitter": round(jitter, 3) if jitter is not None else None, "hop": pos + 1, "ip": ip, "name": name if name and name != ip else None, "asn": f"AS{num}" if num else None,
+            out.append({"jitter": round(jitter, 3) if jitter is not None else None, "hop": pos + 1, "ip": ip, "name": name if name and name != ip else None, "asn": None,
                         "loss": round(100 * max(sent - len(rtts), 0) / sent, 1) if final and sent else (100.0 if final else None),
                         "avg": round(sum(rtts) / len(rtts), 3) if rtts else None, "best": min(rtts) if rtts else None,
                         "worst": max(rtts) if rtts else None, "public": public})
@@ -683,12 +694,21 @@ def trace(ip, fam, on_update=None, every=0.5):
     return rt.hops(final=True)
 
 
+def optional_result(job, deadline):
+    """Use completed work immediately, even after the shared deadline."""
+    try:
+        return job.result(timeout=max(0, deadline - time.monotonic()) if deadline is not None else 0)
+    except Exception:
+        job.cancel()  # discard work still queued behind slow upstream requests
+        return None
+
+
 class Locator:
     """Places the hops of one trace. RIPE IPmap is asked in the background as soon as a hop's
     name and timing are known, so most answers are in by the time mtr finishes."""
 
     def __init__(self, src_geo):
-        self.src_geo, self.jobs = src_geo, {}
+        self.src_geo, self.jobs, self.registered = src_geo, {}, {}
         self.src = (src_geo["lat"], src_geo["lon"]) if src_geo else None
 
     def ask(self, hops, named=None):
@@ -696,17 +716,18 @@ class Locator:
             if h["ip"] and h["ip"] not in self.jobs and h["best"] is not None and (named is None or h["ip"] in named) and needs_ipmap(h, self.src):
                 self.jobs[h["ip"]] = pool.submit(from_ipmap, h["ip"])
 
-    def place(self, hops, final=False):
+    def place(self, hops, deadline=None):
+        final = deadline is not None
         if final:
             self.ask(hops)
-        ipmaps = {}
-        for ip, job in self.jobs.items():
-            try:
-                if final or job.done():
-                    ipmaps[ip] = job.result(timeout=10)
-            except Exception:
-                pass
-        hops = place_hops(hops, self.src, geolocate([h["ip"] for h in hops if h["public"]]), ipmaps)
+        # Remember misses too. Hop timing may change, but local records do not.
+        missing = {h["ip"] for h in hops if h["public"]} - self.registered.keys()
+        if missing:
+            self.registered.update(dict.fromkeys(missing))
+            self.registered.update(geolocate(missing))
+        ipmaps = {ip: optional_result(job, deadline) for ip, job in self.jobs.items()
+                  if final or job.done()}
+        hops = place_hops(hops, self.src, self.registered, ipmaps)
         if final and CABLES:
             try:
                 cables.guess(hops, self.src_geo, cable_db.get())
@@ -863,11 +884,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(502, "trace_failed", "The trace could not be completed.")
         finally:
             slots.release()
-        result.update(hops=loc.place(hops, final=True), time=int(time.time()))
-        try:
-            result["route"] = route.result(timeout=5)
-        except Exception:
-            result["route"] = None
+        deadline = time.monotonic() + ENRICH_SECONDS
+        result.update(time=int(time.time()), hops=loc.place(hops, deadline),
+                      route=optional_result(route, deadline))
         if not private:
             rid = save_result(result)
             if rid:

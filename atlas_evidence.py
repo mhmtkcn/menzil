@@ -8,7 +8,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from geo import km
+from itertools import combinations
 
 BASE = "https://atlas.ripe.net/api/v2/"
 MAX_BYTES = 6 * 1024 * 1024
@@ -52,6 +52,13 @@ def samples(latest, ip, now):
     return out
 
 
+def position(lat, lon):
+    """Earth-centered coordinates in km. Compute once per probe, not per pair."""
+    phi, theta = math.radians(lat), math.radians(lon)
+    radius = 6371 * math.cos(phi)
+    return radius * math.cos(theta), radius * math.sin(theta), 6371 * math.sin(phi)
+
+
 def evaluate(points, probes):
     """Compare lower bounds on separation with upper bounds on RTT reach."""
     located = {}
@@ -62,21 +69,19 @@ def evaluate(points, probes):
             lon, lat = probe["geometry"]["coordinates"]
             if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                 continue
-            located[pid] = ((lat, lon), {"probe": pid, "cc": probe.get("country_code") or "?",
-                                         "time": ts, "ms": round(rtt, 3)})
+            located[pid] = position(lat, lon), {
+                "probe": pid, "cc": probe.get("country_code") or "?", "time": ts, "ms": round(rtt, 3)
+            }
         except (KeyError, ValueError, TypeError):
             continue
     pairs = []
-    locations = list(located.values())
-    for i, (a, x) in enumerate(locations):
-        for b, y in locations[:i]:
-            if abs(x["time"] - y["time"]) > MAX_SKEW:
-                continue
-            # Chord distance and vacuum light speed make this test conservative.
-            chord = 12742 * math.sin(km(a, b) / 12742)
-            reach = (points[x["probe"]][1] + points[y["probe"]][1]) * 150
-            if chord > reach + MARGIN:
-                pairs.append((chord - reach, chord, reach, x, y))
+    for (a, x), (b, y) in combinations(located.values(), 2):
+        if abs(x["time"] - y["time"]) > MAX_SKEW:
+            continue
+        reach = (points[x["probe"]][1] + points[y["probe"]][1]) * 150
+        chord = math.dist(a, b)
+        if chord > reach + MARGIN:
+            pairs.append((chord - reach, chord, reach, x, y))
     out = {"count": len(located), "state": "unknown", "probes": []}
     if pairs:
         _, chord, reach, x, y = max(pairs, key=lambda pair: pair[0])

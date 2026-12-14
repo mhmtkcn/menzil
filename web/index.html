@@ -79,6 +79,7 @@
   .prog.on { visibility: visible; } .prog i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s linear; }
 
   /* results */
+  .results.live > :not(.mapcard) { display: none; }
   .results { display: grid; gap: 16px; margin: 16px 0 40px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
   .summary { display: grid; grid-template-columns: repeat(5, 1fr); overflow: hidden; }
@@ -279,7 +280,7 @@
       <button class="iconbtn" type="button" data-act="again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span data-t="again">Run again</span></button>
     </div>
 
-    <div class="card mapcard">
+    <div class="card mapcard" id="mapcard">
       <div id="map"></div>
       <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span><span id="legend-cable" hidden><i class="dot" style="border-radius:0;height:0;border-top:3px dashed var(--amber)"></i><span data-t="cable_legend">possible cable</span></span></div>
     </div>
@@ -566,13 +567,13 @@
     });
   }
   function textReport(d) {
-    var R = rows(d), cols = [['hop', 'Hop', 1], ['ip', 'Address', 0], ['name', 'Host', 0], ['loss', 'Loss', 1], ['avg', 'Avg', 1], ['best', 'Best', 1], ['worst', 'Worst', 1], ['asn', 'ASN', 0], ['loc', 'Location', 0]];
+    var summary = story(d, 'en'), R = rows(d), cols = [['hop', 'Hop', 1], ['ip', 'Address', 0], ['name', 'Host', 0], ['loss', 'Loss', 1], ['avg', 'Avg', 1], ['best', 'Best', 1], ['worst', 'Worst', 1], ['asn', 'ASN', 0], ['loc', 'Location', 0]];
     var w = cols.map(function (c) { return Math.max(c[1].length, Math.max.apply(null, R.map(function (r) { return r[c[0]].length; }).concat([0]))); });
     function line(get) { return cols.map(function (c, i) { var v = get(c); return c[2] ? (' '.repeat(w[i]) + v).slice(-w[i]) : (v + ' '.repeat(w[i])).slice(0, w[i]); }).join('  ').replace(/\s+$/, ''); }
     var src = d.source.geo ? d.source.geo.label : location.host;
     return ['Menzil traceroute to ' + d.target + (d.target !== d.ip ? ' (' + d.ip + ')' : ''),
       'From ' + (d.source.ip || location.host) + ', ' + src + ' · ' + d.when + ' · ' + d.cycles + ' probes per hop · times in ms',
-      shareUrl(d) || 'Private trace', 'Networks: ' + pathText(d)].concat(routeText(d) ? ['Destination: ' + routeText(d)] : []).concat(story(d, 'en').length ? ['Summary: ' + story(d, 'en').join(' ')] : []).concat(['',
+      shareUrl(d) || 'Private trace', 'Networks: ' + pathText(d)].concat(routeText(d) ? ['Destination: ' + routeText(d)] : []).concat(summary.length ? ['Summary: ' + summary.join(' ')] : []).concat(['',
       line(function (c) { return c[1]; })]).concat(R.map(function (r) { return line(function (c) { return r[c[0]]; }); })).concat(notes(d)).join('\n');
   }
   function notes(d) {   // English, like the rest of the report
@@ -588,12 +589,12 @@
   }
   function mdNotes(N) { return N.length ? ['', '**Notes:**'].concat(N.slice(2).map(function (x) { return '- ' + x.trim(); })) : []; }
   function mdReport(d) {
-    var R = rows(d);
+    var summary = story(d, 'en'), R = rows(d);
     return ['**Traceroute to `' + d.target + '`**' + (d.target !== d.ip ? ' (`' + d.ip + '`)' : '') + ' from ' + (d.source.geo ? d.source.geo.label : location.host) + (SRC.asn ? ', ' + SRC.asn : '') + ' · ' + d.when + (d.private ? ' · Private trace' : ' · [open map](' + shareUrl(d) + ')'), '',
       '| # | Address | Host | Loss | Avg ms | Best / worst | ASN | Location |', '|--:|---|---|--:|--:|--:|---|---|']
       .concat(R.map(function (r) { return '| ' + [r.hop, '`' + r.ip + '`', r.name ? '`' + r.name + '`' : '', r.loss, r.avg, r.best ? r.best + ' / ' + r.worst : '', r.asn, r.loc].join(' | ') + ' |'; }))
       .concat(['', '**Networks:** ' + pathText(d)]).concat(routeText(d) ? ['', '**Destination:** ' + routeText(d)] : [])
-      .concat(story(d, 'en').length ? ['', '**Summary:** ' + story(d, 'en').join(' ')] : []).concat(mdNotes(notes(d))).join('\n');
+      .concat(summary.length ? ['', '**Summary:** ' + summary.join(' ')] : []).concat(mdNotes(notes(d))).join('\n');
   }
 
   /* ---------- toolbar ---------- */
@@ -654,10 +655,12 @@
       routeSegs.push({ pts: line, cable: true }); anyCable = true;
     });
     $('legend-cable').hidden = !anyCable;
-    for (var i = 1; i < pts.length; i++) {
-      var seg = arc(pts[i - 1], pts[i]); routeSegs.push({ pts: seg });
-      L.polyline(seg, { color: accent2, weight: 7, opacity: .18 }).addTo(layer);
-      L.polyline(seg, { color: accent, weight: 3, opacity: .95, className: 'route' }).addTo(layer);
+    // One multi-line layer per stroke, independent of the number of hops.
+    if (pts.length > 1) {
+      var segments = pts.slice(1).map(function (pt, i) { return arc(pts[i], pt); });
+      segments.forEach(function (seg) { routeSegs.push({ pts: seg }); });
+      L.polyline(segments, { color: accent2, weight: 7, opacity: .18 }).addTo(layer);
+      L.polyline(segments, { color: accent, weight: 3, opacity: .95, className: 'route' }).addTo(layer);
     }
     Object.keys(groups).forEach(function (k) {
       var gr = groups[k], labels = gr.items.map(function (n) { return n.src ? 'S' : n.hop; });
@@ -671,9 +674,17 @@
       var m = L.marker([gr.lat, gr.lon], { icon: icon, riseOnHover: true }).bindPopup(html, { maxWidth: 360 }).addTo(layer);
       gr.items.forEach(function (n) { markersByHop[n.src ? 0 : n.hop] = m; });
     });
-    if (keepView === 'grow') keepView = pts.length === drawMap.n;
+    if (keepView === 'grow') keepView = pts.length === drawMap.n && !drawMap.timer;
     drawMap.n = pts.length;
-    if (!keepView) setTimeout(function () { map.invalidateSize(); if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 6 }); else if (pts.length) map.setView(pts[0], 5); }, 30);
+    if (!keepView) {
+      clearTimeout(drawMap.timer);
+      drawMap.timer = setTimeout(function () {
+        drawMap.timer = null;
+        map.invalidateSize();
+        if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 6 });
+        else if (pts.length) map.setView(pts[0], 5);
+      }, 30);
+    }
     return pts;
   }
 
@@ -733,13 +744,11 @@
   }
 
   /* Geographic transitions are estimates, including gaps and weak evidence. */
-  function routeLabel(d) {
-    return Journey.borders(d).route.map(Journey.flag).join(' → ');
-  }
+  function routeLabel(d, b) { return (b || Journey.borders(d)).route.map(Journey.flag).join(' → '); }
   function drawBorders(d) {
     var b = Journey.borders(d);
     var notes = [b.returns && t('return_home'), b.partial && t('geo_gap'), b.weak && t('weak_geo')].filter(Boolean);
-    $('borders').innerHTML = '<span class="k">' + esc(t('borders')) + '</span><b>' + esc(routeLabel(d)) + '</b>' +
+    $('borders').innerHTML = '<span class="k">' + esc(t('borders')) + '</span><b>' + esc(routeLabel(d, b)) + '</b>' +
       '<span>' + esc(t('transitions', { n: b.crossings })) + '</span>' +
       (notes.length ? '<span class="dim">' + esc(notes.join(' · ')) + '</span>' : '');
   }
@@ -795,21 +804,25 @@
     try { localStorage.setItem(historyKey, JSON.stringify(records)); } catch (_) {}
   }
   function record(d) {
-    if (!d || d.private || !Journey.valid(d) || d.ip === SRC.you) return;
-    records = Journey.index(records, d); persistHistory();
+    if (d.private) return;
+    var before = records;
+    for (var item of [cmpWith, d]) {
+      if (item && item.ip !== SRC.you) records = Journey.index(records, item);
+    }
+    if (records !== before) persistHistory();
   }
-  function changes(d, o) {
-    var c = comparison(d, o);
+  function changes(d, c) {
     if (!c) return '';
-    var lines = [t(c.state, { n: c.at })];
+    var o = c.old, lines = [t(c.state, { n: c.at })];
     if (c.oldNets !== c.newNets) lines.push((c.oldNets || '—') + ' → ' + (c.newNets || '—'));
-    if (routeLabel(d) !== routeLabel(o)) lines.push(routeLabel(o) + ' ⇒ ' + routeLabel(d));
-    if (Journey.cables(d) !== Journey.cables(o)) lines.push(t('cable_legend') + ' ' +
-      (Journey.cables(o) || '—') + ' → ' + (Journey.cables(d) || '—'));
+    var from = routeLabel(o), to = routeLabel(d);
+    if (from !== to) lines.push(from + ' ⇒ ' + to);
+    var oldCable = Journey.cables(o), newCable = Journey.cables(d);
+    if (oldCable !== newCable) lines.push(t('cable_legend') + ' ' + (oldCable || '—') + ' → ' + (newCable || '—'));
     lines.push(t('avg_rtt') + ' ' + (ms(c.oldMs) || '—') + ' → ' + (ms(c.newMs) || '—') + ' ms');
     return lines.join(' · ');
   }
-  function drawTimeline(d) {
+  function drawTimeline(d, c) {
     frames = Journey.timeline(records, d);
     frameIndex = frames.findIndex(function (x) { return x.id === d.id; });
     $('machine').hidden = frameIndex < 0 || d.ip === SRC.you;
@@ -820,7 +833,7 @@
     $('backFrame').disabled = frameIndex === 0;
     $('nextFrame').disabled = frameIndex === frames.length - 1;
     $('play').textContent = t(playing ? 'pause' : 'play');
-    $('changes').textContent = frames.length < 2 ? t('history_hint') : changes(d, cmpWith);
+    $('changes').textContent = frames.length < 2 ? t('history_hint') : changes(d, c);
   }
   function stopReplay() {
     generation++; playing = false; clearTimeout(playTimer);
@@ -829,6 +842,7 @@
   async function frameData(row) {
     if (!row) return null;
     if (last && row.id === last.id) return last;
+    if (cmpWith && row.id === cmpWith.id) return cmpWith;
     var x = await getJSON('api/r/' + row.id);
     if (!x.ok || !x.j || x.j.id !== row.id || x.j.private || x.j.target !== row.target ||
         x.j.ip.includes(':') !== row.v6) throw new Error(t('history_error'));
@@ -863,7 +877,8 @@
   });
   $('clearHistory').addEventListener('click', function () {
     stopReplay();
-    records = records.filter(function (x) { return !frames.some(function (f) { return f.id === x.id; }); });
+    var ids = new Set(frames.map(function (f) { return f.id; }));
+    records = records.filter(function (x) { return !ids.has(x.id); });
     persistHistory(); drawTimeline(last);
   });
 
@@ -871,11 +886,27 @@
   function render(d, again) {
     d.hops.forEach(function (h) { if (!h.ip) { h.avg = h.best = h.worst = null; } });
     last = d; results.hidden = false;
-    drawBorders(d); drawAtlas(d); drawTimeline(d);
+    var live = d.type === 'start';
+    results.classList.toggle('live', live);
+    var pts = drawMap(d, again);
+    if (live) return;
+
+    var C = comparison(d, cmpWith);
+    drawSummary(d, pts);
+    drawBorders(d);
+    drawAtlas(d);
+    drawTimeline(d, C);
+    drawPath(d);
+    drawComparison(d, C);
+    drawHops(d, C);
+    $('txt').textContent = $('report').open ? textReport(d) : '';
+  }
+
+  function drawSummary(d, pts) {
     document.querySelector('[data-act="link"]').hidden = !!d.private;
     $('dual').hidden = $('fam').hidden || d.target.includes(':') || /^[0-9.]+$/.test(d.target);
-    var pts = drawMap(d, again), dist = 0; for (var i = 1; i < pts.length; i++) dist += km(pts[i - 1], pts[i]);
-    var lastH = d.hops[d.hops.length - 1] || {}, answered = d.hops.filter(function (h) { return h.ip; }), lastA = answered[answered.length - 1] || {}, countries = {}, nets = {};
+    var dist = 0; for (var i = 1; i < pts.length; i++) dist += km(pts[i - 1], pts[i]);
+    var lastH = d.hops[d.hops.length - 1] || {}, lastA = lastAnswered(d), countries = {}, nets = {};
     if (d.source.geo && d.source.geo.countryCode) countries[d.source.geo.countryCode] = 1;
     d.hops.forEach(function (h) { if (h.geo && h.geo.countryCode) countries[h.geo.countryCode] = 1; if (h.asn) nets[h.asn] = 1; });
     var reached = lastH.ip === d.ip;
@@ -897,6 +928,9 @@
       '<div><div class="k">' + esc(t('mapped')) + '</div><div class="v">' + (pts.length > 1 ? Math.round(dist).toLocaleString(lang) + ' <small>km</small>' : '—') + '</div></div>' +
       '<div><div class="k">' + esc(t('k_cn')) + '</div><div class="v">' + Object.keys(countries).length + ' <small>·</small> ' + Object.keys(nets).length + '</div></div>';
 
+  }
+
+  function drawPath(d) {
     var P = netPath(d), pathEl = $('path');
     pathEl.hidden = !P.length;
     pathEl.innerHTML = '<span class="k">' + esc(t('k_path')) + '</span>' + P.map(function (x) {
@@ -909,10 +943,13 @@
     if (R) routeEl.innerHTML = '<span class="k">' + esc(t('k_route')) + '</span><span>' + esc(t('route_line', { prefix: R.prefix, as: 'AS' + R.asn + (R.holder ? ' ' + asName(R.holder) : '') })) + '</span>' +
       '<span class="rpki rpki-' + esc(R.rpki) + '" title="' + esc(t('rpki_' + R.rpki + '_t')) + '">' + esc(t('rpki_' + R.rpki)) + '</span>' +
       '<a class="dim" href="https://stat.ripe.net/' + encodeURIComponent(R.prefix) + '" target="_blank" rel="noopener">RIPEstat ↗</a>';
-    var S = d.type === 'start' ? [] : story(d), storyEl = $('story');
+    var S = story(d), storyEl = $('story');
     storyEl.hidden = !S.length;
     storyEl.innerHTML = '<span class="k">' + esc(t('k_story')) + '</span><p>' + esc(S.join(' ')) + '</p>';
-    var C = comparison(d, cmpWith), cmpEl = $('cmp');
+  }
+
+  function drawComparison(d, C) {
+    var cmpEl = $('cmp');
     cmpEl.hidden = !C;
     if (C) {
       var dm = C.old.ip === d.ip && C.oldMs != null && C.newMs != null ? C.newMs - C.oldMs : null;
@@ -933,6 +970,10 @@
           x.hops.map(function (h) { return h.hop + '. ' + esc(h.ip || '—'); }).join('<br>') + '</details></section>';
       }).join('') + '</div>';
     }
+  }
+
+  function drawHops(d, C) {
+    var lastH = d.hops[d.hops.length - 1] || {};
     var J = jumps(d), O = {}; if (C && C.old.ip === d.ip) C.old.hops.forEach(function (h) { O[h.hop] = h; });
     var maxAvg = Math.max.apply(null, d.hops.map(function (h) { return h.avg || 0; }).concat([1]));
     var tb = $('tbody'); tb.innerHTML = '';
@@ -957,8 +998,10 @@
       if (mk) { tr.className = 'clickable'; tr.addEventListener('click', function (e) { if (e.target.closest('.cp, .wrong')) return; map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }); }
       tb.appendChild(tr);
     });
-    $('txt').textContent = textReport(d);
   }
+  $('report').addEventListener('toggle', function () {
+    if (this.open && last && last.type !== 'start') $('txt').textContent = textReport(last);
+  });
   $('tbody').addEventListener('click', function (e) { var b = e.target.closest('.cp'); if (b) { e.stopPropagation(); copy(b.getAttribute('data-copy'), t('copied_x', { x: b.getAttribute('data-copy') })); } });
 
   /* ---------- run ---------- */
@@ -1015,14 +1058,16 @@
       return rd.read().then(function (x) {
         buf += dec.decode(x.value || new Uint8Array(), { stream: !x.done });
         var lines = buf.split('\n'); buf = x.done ? '' : lines.pop();
+        var updated = false;
         for (var i = 0; i < lines.length; i++) {
           if (!lines[i].trim()) continue;
           var e = JSON.parse(lines[i]);
           if (e.type === 'start') { part = e; part.hops = []; part.time = Date.now() / 1000; }
-          else if (e.type === 'hops' && part) { part.hops = e.hops; onPart(part); }
+          else if (e.type === 'hops' && part) { part.hops = e.hops; updated = true; }
           else if (e.type === 'done') return { ok: true, j: e.result };
           else if (e.type === 'error') return { ok: false, j: e };
         }
+        if (updated) onPart(part);
         return x.done ? { ok: false, j: {} } : step();
       });
     }
@@ -1036,9 +1081,10 @@
   function show(d, msg) {
     d.when = utc(d.time || (Date.now() / 1000 - (d.age || 0)));
     setStatus(d.private ? msg : msg + ' ' + t('tail'));
-    if (!d.private) { record(cmpWith); record(d); }
-    render(d, liveN ? 'grow' : false); if (!d.private && d.target !== SRC.you) remember(d.target);
-    if (!liveN) $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    record(d);
+    render(d, liveN ? 'grow' : false);
+    if (!d.private && d.target !== SRC.you) remember(d.target);
+    $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }
 
   var current = '';
@@ -1064,7 +1110,7 @@
         (privateTrace ? '&private=1' : '') + (vs ? '&fresh=1' : '') + (useFam ? '&fam=' + useFam : '') + '&pow=' + encodeURIComponent(pw), function (part) {
         liveN = part.hops.filter(function (h) { return h.ip; }).length;
         part.when = utc(part.time); part.fam = useFam; render(part, first ? false : 'grow');
-        if (first) { first = false; $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
+        if (first) { first = false; $('mapcard').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
       });
     }
     solving = true;

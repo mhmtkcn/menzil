@@ -22,13 +22,32 @@
       d.id = 'aaaaaaaaa' + String.fromCharCode(96 + count);
       saved.set(d.id, d);
     }
-    return Response.json(d);
+    if (count !== 1) return Response.json(d);
+    const line = obj => new TextEncoder().encode(JSON.stringify(obj) + '\n');
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(line({ ...d, type: 'start' }));
+        controller.enqueue(line({ type: 'hops', hops: d.hops.slice(0, 1) }));
+        setTimeout(() => {
+          controller.enqueue(line({ type: 'done', result: d }));
+          controller.close();
+        }, 400);
+      }
+    }), { headers: { 'Content-Type': 'application/x-ndjson' } });
   };
   window.addEventListener('load', async () => {
     try {
       await wait(100);
       node('host').value = 'https://example.com/test?q=secret';
       node('go').click(); await wait(150);
+      assert(node('results').classList.contains('live') && node('map').querySelector('.pin'), 'live map');
+      assert(!node('tbody').children.length, 'no table rebuild while streaming');
+      await wait(400);
+      assert(node('tbody').children.length === 3, 'completed hops');
+      assert(!node('txt').textContent, 'lazy report');
+      node('report').open = true; await wait(50);
+      assert(node('txt').textContent.includes('example.com'), 'report on demand');
+      node('report').open = false;
       assert(node('host').value === 'example.com', 'URL');
       assert(node('borders').textContent.includes('2 country changes'), 'borders');
       node('checkAtlas').click(); await wait(100);

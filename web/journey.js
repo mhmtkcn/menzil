@@ -27,9 +27,8 @@ const Journey = (function () {
   }
 
   function index(rows, d) {
-    if (!valid(d) || d.private || d.type === 'start') return rows;
-    return rows.filter(x => valid(x) && x.id !== d.id)
-      .concat({ id: d.id, time: d.time, target: d.target, v6: d.ip.includes(':') })
+    if (!valid(d) || d.private || d.type === 'start' || rows.some(x => x.id === d.id)) return rows;
+    return rows.concat({ id: d.id, time: d.time, target: d.target, v6: d.ip.includes(':') })
       .sort((a, b) => a.time - b.time).slice(-200);
   }
 

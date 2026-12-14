@@ -82,3 +82,43 @@ class TraceModes(unittest.TestCase):
         rt.feed("p 0 17000 2")
         rt.feed("p 0 14000 3")
         self.assertEqual(rt.hops()[0]["jitter"], 5)
+
+
+class SpeedTests(unittest.TestCase):
+    def test_one_lookup_per_address_including_misses(self):
+        locator = m.Locator(None)
+        rt = m.RawTrace("8.8.8.8")
+        rt.feed("h 0 1.1.1.1")
+        rt.feed("h 1 8.8.8.8")
+        with patch.object(m.city_db, "get", return_value=None) as city, \
+             patch.object(m.asn_db, "get", side_effect=lambda ip:
+                          {"autonomous_system_number": 15169} if ip == "8.8.8.8" else None) as asn:
+            locator.place(rt.hops())
+            hops = locator.place(rt.hops(final=True), 0)
+            self.assertEqual((city.call_count, asn.call_count), (2, 2))
+            self.assertEqual(hops[1]["asn"], "AS15169")
+            self.assertIsNone(hops[0]["asn"])
+
+    def test_expired_deadline_keeps_completed_jobs(self):
+        from concurrent.futures import Future
+        completed, queued = Future(), Future()
+        completed.set_result({"as": "AS123"})
+        self.assertIsNone(m.optional_result(queued, 0))
+        self.assertTrue(queued.cancelled())
+        self.assertEqual(m.optional_result(completed, 0), {"as": "AS123"})
+
+    def test_budget_is_shared(self):
+        job = Mock()
+        with patch.object(m.time, "monotonic", side_effect=[100, 100.75, 101.25]):
+            for _ in range(3):
+                m.optional_result(job, 101)
+        self.assertEqual([c.kwargs["timeout"] for c in job.result.call_args_list], [1, .25, 0])
+
+    def test_longest_exchange_prefix_in_both_families(self):
+        nets = [(m.ipaddress.ip_network(prefix), name, "Miami", "US") for prefix, name in
+                [("8.8.0.0/16", "broad"), ("8.8.8.0/24", "specific"), ("2001:db8::/32", "v6")]]
+        with patch.object(m, "ix_nets", m.index_exchanges(nets)):
+            self.assertEqual(m.exchange_of("8.8.8.1")["name"], "specific")
+            self.assertEqual(m.exchange_of("8.8.9.1")["name"], "broad")
+            self.assertEqual(m.exchange_of("2001:db8::1")["name"], "v6")
+            self.assertIsNone(m.exchange_of("2001:db9::1"))
