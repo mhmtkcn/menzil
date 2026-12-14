@@ -8,10 +8,13 @@ on a map.
     GET <prefix>/api/challenge                a proof-of-work puzzle, JSON
     GET <prefix>/api?host=<host>&pow=<puzzle>:<nonce>[&fam=4|6]   trace a host, JSON
     GET <prefix>/api/r/<id>                   a saved trace, JSON
-    GET <prefix>/api/info                     where this server is, JSON
+    GET <prefix>/api/info                     server and public sources, JSON
+    GET <prefix>/api/lg?type=...&target=...&pow=...   optional node queries
 
 It listens on 127.0.0.1 by default; put nginx (or another proxy) in front.
 """
+import shutil
+from collections import Counter
 import base64, gzip, hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -23,12 +26,12 @@ from geo import (KM_PER_MS_RTT, SLACK_KM, city_candidate, describe, fits,  # noq
                  from_router_name, km, norm, registered_candidate)
 import mmdb  # noqa: E402
 import cables  # noqa: E402
+from probes import RawTrace, trace, ping, CYCLES  # noqa: E402,F401
 
-VERSION = "1.5.0-beta.4"
+VERSION = "2.0.0-dev"
 IPMAP = os.environ.get("MENZIL_IPMAP", "0") == "1"
 ENRICH_SECONDS = 1.0  # shared post-mtr wait for optional IPmap and RIPEstat data
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
-CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
 MAX_CONCURRENT = int(os.environ.get("MENZIL_MAX_TRACES", "3"))  # mtr runs at once, server-wide
 RATE = int(os.environ.get("MENZIL_RATE", "6"))                 # fresh traces per client network per minute
 RATE_HOUR = int(os.environ.get("MENZIL_RATE_HOUR", "30"))      # ... and per hour
@@ -38,6 +41,57 @@ CACHE_TTL = int(os.environ.get("MENZIL_CACHE", "300"))         # seconds a resul
 POW_BITS = int(os.environ.get("MENZIL_POW_BITS", "16"))        # proof-of-work difficulty; 0 turns it off
 POW_TTL = 600
 GEO_TTL = 24 * 3600
+ROUTE_TTL = int(os.environ.get("MENZIL_ROUTE_TTL", "300"))
+LG_CONFIG = os.environ.get("MENZIL_LG")
+NODE = os.environ.get("MENZIL_NODE") == "1"
+RIB = os.environ.get("MENZIL_RIB")
+RIB_AGE = int(os.environ.get("MENZIL_RIB_AGE", "300"))
+LOCATIONS = []
+ROUTER_CONFIG = os.environ.get("MENZIL_ROUTERS")
+DEVICES = {}
+POLICY = set(os.environ.get("MENZIL_QUERIES", "ping traceroute mtr bgp_route bgp_aspath bgp_community").split())
+MAP = os.environ.get("MENZIL_MAP", "1") != "0"
+if NODE or RIB or LG_CONFIG or ROUTER_CONFIG:
+    import routers
+    import looking_glass
+    if LG_CONFIG:
+        LOCATIONS = looking_glass.location_list(LG_CONFIG)
+    elif NODE or RIB:
+        enabled = list(looking_glass.BGP) if RIB else []
+        if NODE:
+            enabled.extend(("ping", "traceroute", "mtr"))
+        LOCATIONS = [dict(label=os.environ.get("MENZIL_LABEL", "Local"), base="./",
+                          driver="menzil", vrf="global", queries=enabled)]
+    if ROUTER_CONFIG:
+        DEVICES, public_sites = routers.inventory(ROUTER_CONFIG)
+        LOCATIONS.extend(public_sites)
+    for site in LOCATIONS:
+        if site["base"] == "./" and site["driver"] in ("menzil", "router"):
+            site["queries"] = [k for k in site["queries"] if k in POLICY]
+    LOCATIONS = [s for s in LOCATIONS if s["queries"]]
+
+
+def ready():
+    if not MAP and not LOCATIONS:
+        return False
+    if MAP or (NODE and POLICY.intersection(("mtr", "traceroute"))):
+        if not shutil.which("mtr"):
+            return False
+    if NODE and "ping" in POLICY and not shutil.which("ping"):
+        return False
+    if DEVICES and not (shutil.which("ssh") and os.access(routers.CONFIG, os.R_OK)):
+        return False
+    if RIB:
+        try:
+            looking_glass.search(RIB, "bgp_route", "0.0.0.0/0", RIB_AGE)
+        except Exception:
+            return False
+    return True
+
+
+responses = Counter()
+metrics_lock = threading.Lock()
+
 # Registered locations come from local MaxMind-format databases. By default Menzil keeps
 # DB-IP's free "Lite" databases (CC BY 4.0) in its state directory and refreshes them monthly.
 DB_DIR = os.environ.get("MENZIL_DB_DIR") or os.environ.get("STATE_DIRECTORY", "/var/lib/menzil").split(":")[0]
@@ -129,16 +183,26 @@ def network_of(addr):
     return str(ipaddress.ip_network(f"{a}/{24 if a.version == 4 else 48}", strict=False))
 
 
+limit_lock = threading.Lock()
+
+
 def check_limits(client_net, target_net):
+    # Charge all windows together, including when several clients share a destination.
+    with limit_lock:
+        return _charge(client_net, target_net)
+
+
+def _charge(client_net, target_net):
     """None if a fresh trace may run now (and counts it), else (code, message, seconds to wait)."""
     if not (per_minute.peek(client_net) and per_hour.peek(client_net)):
         return "limit_you", "Too many traces from your network. Please wait and try again.", max(per_minute.wait(client_net), per_hour.wait(client_net))
-    if not per_target.peek(target_net):
+    if target_net and not per_target.peek(target_net):
         return "limit_target", "That network has been traced a lot in the last hour. Please try again later.", per_target.wait(target_net)
     if not overall.peek("all"):
         return "limit_server", "This server has run its hourly share of traces. Please try again later.", overall.wait("all")
     for lim, key in ((per_minute, client_net), (per_hour, client_net), (per_target, target_net), (overall, "all"), (recent, client_net)):
-        lim.add(key)
+        if key is not None:
+            lim.add(key)
     return None
 
 
@@ -289,7 +353,7 @@ def pow_ok(token, client_net):
     try:
         challenge, nonce = token.rsplit(":", 1)
         ts, rnd, bits, sig = challenge.split(".")
-        if not nonce.isdigit() or len(nonce) > 12 or not bits.isdigit():
+        if not token.isascii() or not nonce.isdigit() or len(nonce) > 12 or not bits.isdigit():
             return False
     except ValueError:
         return False
@@ -320,6 +384,10 @@ class InputError(ValueError):
         self.code = code
 
 
+def eligible_target(ip):
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved and "%" not in str(ip)
+
+
 def resolve(target, family=None):
     """Return (ip, mtr family flag) for a public target, or raise InputError.
 
@@ -343,9 +411,11 @@ def resolve(target, family=None):
             addrs = [a for a in addrs if a.version == family]
             if not addrs:
                 raise InputError("no_family", f"That hostname has no IPv{family} address.")
-        public = [a for a in addrs if a.is_global]
-        ip = (public or addrs)[0]                        # IPv4 first unless asked otherwise
-    if not ip.is_global:
+        public = [a for a in addrs if eligible_target(a)]
+        if not public:
+            raise InputError("not_public", "Only public internet addresses can be traced.")
+        ip = public[0]
+    if not eligible_target(ip):
         raise InputError("not_public", "Only public internet addresses can be traced.")
     return str(ip), ("-4" if ip.version == 4 else "-6")
 
@@ -518,12 +588,12 @@ def from_exchange(ip):
 
 
 def route_of(ip):
-    """How the destination is announced and whether RPKI allows it, from RIPEstat (cached for a day):
+    """How the destination is announced and whether RPKI allows it, from RIPEstat (short-lived cache):
     {prefix, asn, holder, rpki: valid | invalid | unknown, reason}. None when unknown."""
     now = time.time()
     with route_lock:
         c = route_cache.get(ip)
-        if c and now - c[0] < GEO_TTL:
+        if c and now - c[0] < ROUTE_TTL:
             return c[1]
     base = "https://stat.ripe.net/data/"
     try:
@@ -612,7 +682,7 @@ def place_hops(hops, src_pt, registered, ipmaps):
                     note = (was + ", but its" if was else "Its") + f" timing matches hop {an}"
             h["geo"], h["note"], h["why"] = g, note, why
             h["ix"] = exchange_of(h["ip"])
-            if g and g["method"] in CONFIDENT:
+            if g and g["method"] in CONFIDENT and h.get("best") is not None:
                 anchor = (g, h["best"], h["hop"])
         h["as"] = reg.get("as") if reg else None
         h["asn"] = h["as"].split()[0] if h["as"] else h.get("asn")
@@ -620,80 +690,6 @@ def place_hops(hops, src_pt, registered, ipmaps):
 
 
 # ---------------------------------------------------------------- tracing
-class RawTrace:
-    """Collects `mtr --raw` lines into hops, so partial results can be shown while mtr runs.
-
-    x <pos> <seq>: probe sent · h <pos> <ip>: who answered · d <pos> <name>: its DNS name
-    p <pos> <usec> <seq>: a reply and its round trip. pos 0 is hop 1."""
-
-    def __init__(self, target):
-        self.target, self.ip, self.name, self.sent, self.rtts = target, {}, {}, {}, {}
-
-    def feed(self, line):
-        """Take one line; True if it changed what a visitor would see."""
-        f = line.split()
-        if len(f) < 3 or not f[1].isdigit() or int(f[1]) > 64:
-            return False
-        kind, pos = f[0], int(f[1])
-        if kind == "x":
-            self.sent[pos] = self.sent.get(pos, 0) + 1
-        elif kind == "h":
-            try:
-                self.ip.setdefault(pos, str(ipaddress.ip_address(f[2])))
-            except ValueError:
-                return False
-        elif kind == "d":
-            self.name.setdefault(pos, f[2])
-        elif kind == "p" and f[2].isdigit():
-            self.rtts.setdefault(pos, []).append(int(f[2]) / 1000)
-        else:
-            return False
-        return kind != "x"
-
-    def named(self):
-        """Addresses whose reverse DNS lookup is done (a name, or none)."""
-        return {ip for pos, ip in self.ip.items() if pos in self.name}
-
-    def hops(self, final=False):
-        end = next((pos for pos in sorted(self.ip) if self.ip[pos] == self.target), None)
-        if end is None:                                  # not reached: show one silent hop past the last reply
-            end = max(self.ip) + (1 if final else 0) if self.ip else -1
-        out = []
-        for pos in range(end + 1):
-            ip, rtts, sent = self.ip.get(pos), self.rtts.get(pos, []), self.sent.get(pos, 0)
-            public = bool(ip) and ipaddress.ip_address(ip).is_global
-            name = self.name.get(pos)
-            # Mean absolute difference of consecutive successful RTT samples (ms).
-            jitter = sum(abs(b - a) for a, b in zip(rtts, rtts[1:])) / (len(rtts) - 1) if len(rtts) > 1 else None
-            out.append({"jitter": round(jitter, 3) if jitter is not None else None, "hop": pos + 1, "ip": ip, "name": name if name and name != ip else None, "asn": None,
-                        "loss": round(100 * max(sent - len(rtts), 0) / sent, 1) if final and sent else (100.0 if final else None),
-                        "avg": round(sum(rtts) / len(rtts), 3) if rtts else None, "best": min(rtts) if rtts else None,
-                        "worst": max(rtts) if rtts else None, "public": public})
-        return out
-
-
-def trace(ip, fam, on_update=None, every=0.5):
-    """Run mtr and return the hops; on_update(raw_trace) is called as replies come in."""
-    p = subprocess.Popen(["mtr", fam, "--raw", "-c", CYCLES, "-m", "30", "--gracetime", "1", ip],
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    killer = threading.Timer(90, p.kill)
-    killer.start()
-    rt, shown, changed = RawTrace(ip), 0.0, False
-    try:
-        for line in p.stdout:
-            changed |= rt.feed(line)
-            if on_update and changed and time.monotonic() - shown >= every:
-                on_update(rt)
-                shown, changed = time.monotonic(), False
-        p.wait()
-    finally:
-        killer.cancel()
-        p.stdout.close()
-    if p.returncode != 0:
-        raise RuntimeError("mtr failed")
-    return rt.hops(final=True)
-
-
 def optional_result(job, deadline):
     """Use completed work immediately, even after the shared deadline."""
     try:
@@ -774,6 +770,31 @@ def visitor_info(ip):
 class Handler(BaseHTTPRequestHandler):
     server_version = "menzil/" + VERSION
 
+    def send_response(self, code, message=None):
+        with metrics_lock:
+            responses[code] += 1
+        super().send_response(code, message)
+
+    def monitoring(self, path):
+        if self.client_address[0] not in ("127.0.0.1", "::1") or "X-Real-IP" in self.headers:
+            return self.send_json(404, {"error": "not found"})
+        ok = ready()
+        if path == "/health":
+            return self.send_json(200 if ok else 503, {"ready": ok, "version": VERSION})
+        with metrics_lock:
+            lines = ['# TYPE menzil_http_responses_total counter']
+            lines.extend(f'menzil_http_responses_total{{status="{code}"}} {n}' for code, n in responses.items())
+        with running_lock:
+            active = len(running)
+        lines.extend([f"menzil_ready {int(ok)}", f"menzil_active_queries {active}",
+                      f"menzil_locations {len(LOCATIONS)}"])
+        body = ("\n".join(lines) + "\n").encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def send_json(self, code, obj, cache="no-store", retry=None):
         b = json.dumps(obj).encode()
         self.send_response(code)
@@ -791,6 +812,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         path = u.path.rstrip("/")
+        if path in ("/health", "/metrics"):
+            return self.monitoring(path)
         visitor = self.headers.get("X-Real-IP") or self.client_address[0]
         if path.endswith("/api/info"):
             ip, g = source_geo()
@@ -798,7 +821,7 @@ class Handler(BaseHTTPRequestHandler):
             you = visitor if is_public(visitor) else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
                                         "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you, "you_info": visitor_info(you),
-                                        "cables": CABLES, "ipmap": IPMAP, "traces": traces_run(), "version": VERSION})
+                                        "cables": CABLES, "ipmap": IPMAP, "traces": traces_run(), "version": VERSION, "locations": LOCATIONS, "map": MAP})
         if path.endswith("/api/ip"):                     # `curl .../mtr/api/ip` prints your address
             b = (visitor + "\n").encode()
             self.send_response(200)
@@ -816,7 +839,9 @@ class Handler(BaseHTTPRequestHandler):
         client = network_of(visitor)
         if path.endswith("/api/challenge"):
             return self.send_json(200, pow_challenge(client))
-        if not path.endswith("/api"):
+        if path.endswith("/api/lg") and (NODE or RIB or DEVICES):
+            return self.looking_glass(parse_qs(u.query), client)
+        if not MAP or not path.endswith("/api"):
             return self.send_json(404, {"error": "not found"})
         q = parse_qs(u.query)
         self_trace = "1" in q.get("me", [])
@@ -832,21 +857,100 @@ class Handler(BaseHTTPRequestHandler):
         hit = None if private or q.get("fresh") == ["1"] else cached(ip)
         if hit:                                          # no new packets: same answer for everyone for a few minutes
             return self.send_json(200, dict(hit[1], target=target, cached=True, age=int(time.time() - hit[0])))
-        if not start_running(client):
-            return self.fail(429, "busy_you", "You already have a trace running. It will finish in a few seconds.", retry=5)
-        try:
-            return self.run_trace(q, client, target, ip, flag, private=private)
-        finally:
-            stop_running(client)
+        return self.guarded(q, client, network_of(ip),
+                            lambda: self.run_trace(q, target, ip, flag, private))
 
-    def run_trace(self, q, client, target, ip, flag, private=False):
-        if not pow_ok((q.get("pow") or [""])[0][:200], client):
-            return self.fail(403, "pow", "The browser check failed or expired. Reload the page and try again.", pow=True)
-        reason = check_limits(client, network_of(ip))
-        if reason:
-            return self.fail(429, reason[0], reason[1], retry=reason[2])
-        if not slots.acquire(blocking=False):
-            return self.fail(503, "busy", "The server is busy running other traces. Try again in a few seconds.", retry=5)
+    def guarded(self, q, client, destination, run, scope=None):
+        """Share the same budget and concurrency limits across all measurement modes."""
+        key = (client, scope) if scope else client
+        if not start_running(key):
+            return self.fail(429, "busy_you", "A query is already running from your network.", retry=5)
+        try:
+            if not pow_ok(q.get("pow", [""])[0][:200], client):
+                return self.fail(403, "pow", "The browser check failed or expired. Try again.", pow=True)
+            reason = check_limits(client, destination)
+            if reason:
+                return self.fail(429, reason[0], reason[1], retry=reason[2])
+            if not slots.acquire(blocking=False):
+                return self.fail(503, "busy", "The server is busy. Try again shortly.", retry=5)
+            try:
+                return run()
+            finally:
+                slots.release()
+        finally:
+            stop_running(key)
+
+    def looking_glass(self, q, client):
+        kind = q.get("type", [""])[0]
+        target = q.get("target", [""])[0].strip()
+        if not target or len(target) > 253 or "%" in target:
+            return self.fail(400, "bad_target", "Enter a valid query target.")
+        fam = q.get("fam", [""])[0]
+        site = q.get("site", [""])[0]
+        if kind not in POLICY or fam not in ("", "4", "6"):
+            return self.fail(400, "unsupported", "This query is not enabled here.")
+        if site:
+            if site not in DEVICES or kind not in DEVICES[site][0]["queries"]:
+                return self.fail(400, "unsupported", "Unknown location or query.")
+            row, lock = DEVICES[site]
+            active = kind in ("ping", "traceroute")
+            try:
+                if active:
+                    target, _ = resolve(target, int(fam) if fam else None)
+                cmd = routers.command(row, kind, target, fam)
+            except ValueError:
+                return self.fail(400, "bad_target", "Check the query target and family.")
+
+            def remote():
+                if not lock.acquire(blocking=False):
+                    return self.fail(429, "busy", "This location is busy.", retry=5)
+                try:
+                    raw = routers.execute(row["host"], cmd, row.get("timeout", 35))
+                    result = routers.parse(raw, kind)
+                    if active:
+                        result["ip"] = target
+                    if result.get("hops"):
+                        result["hops"] = Locator(row.get("source")).place(result["hops"])
+                except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
+                    return self.fail(502, "failed", "Router query failed or exceeded its limit.")
+                finally:
+                    lock.release()
+                return self.send_json(200, dict(result, site=site, time=int(time.time())))
+            return self.guarded(q, client, network_of(target) if active else None, remote, scope=row["host"])
+        if kind in looking_glass.BGP and RIB:
+            def routes():
+                try:
+                    result = looking_glass.search(RIB, kind, target, RIB_AGE)
+                except ValueError:
+                    return self.fail(400, "bad_target", "Check the prefix, AS number or community.")
+                except RuntimeError:
+                    return self.fail(503, "expired", "The routing snapshot has expired.")
+                except Exception:
+                    return self.fail(503, "unavailable", "No routing snapshot is available.")
+                return self.send_json(200, result)
+            return self.guarded(q, client, None, routes)
+        if not NODE or kind not in ("ping", "traceroute", "mtr"):
+            return self.fail(400, "unsupported", "This query is not enabled here.")
+        try:
+            ip, flag = resolve(target, {"4": 4, "6": 6}.get(q.get("fam", [""])[0]))
+        except InputError as e:
+            return self.fail(400, e.code, str(e))
+
+        def measure():
+            try:
+                if kind == "ping":
+                    result = routers.parse(ping(ip, flag), kind)
+                else:
+                    lines = []
+                    hops = trace(ip, flag, cycles="1" if kind == "traceroute" else None, raw=lines)
+                    _, source = source_geo(int(flag[-1]))
+                    result = dict(hops=Locator(source).place(hops), source=source, output="".join(lines))
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                return self.fail(502, "failed", "The measurement could not be completed.")
+            return self.send_json(200, dict(result, ip=ip, time=int(time.time())))
+        return self.guarded(q, client, network_of(ip), measure)
+
+    def run_trace(self, q, target, ip, flag, private):
         live = False
         try:
             src, src_g = source_geo(6 if flag == "-6" else 4)
@@ -873,8 +977,6 @@ class Handler(BaseHTTPRequestHandler):
             if live:
                 return self.emit({"type": "error", "code": "trace_failed", "error": "The trace could not be completed."})
             return self.fail(502, "trace_failed", "The trace could not be completed.")
-        finally:
-            slots.release()
         deadline = time.monotonic() + ENRICH_SECONDS
         result.update(time=int(time.time()), hops=loc.place(hops, deadline),
                       route=optional_result(route, deadline))
