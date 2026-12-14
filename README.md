@@ -135,7 +135,7 @@ between measurements.
   connection, and `/mtr/?me` opens the page and starts that trace at once.
   When the home router doesn't answer, the summary says that's normal.
   `curl https://your.host/mtr/api/ip` prints just the address.
-- Copy as text, Markdown or JSON, download a `.txt`, or save the map as a
+- Copy link, or from the Export menu copy as text, Markdown or JSON, download a `.txt`, or save the map as a
   PNG with a caption
 - **Private traces.** Tracing the requesting IP is automatically private.
   The private checkbox extends this to other targets. Private traces bypass

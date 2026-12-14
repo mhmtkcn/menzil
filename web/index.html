@@ -18,18 +18,18 @@
 <script>try{var t=localStorage.getItem('mtr-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 <style>
   :root {
-    --sea:#c1cfd3; --bg:#f4f7fb; --bg2:#eaf0f7; --panel:#ffffff; --panel2:#f6f9fc; --ink:#0f1b2b; --muted:#5c6b7e; --dim:#8a97a8; --line:#dfe6ee;
+    --sea:#c1cfd3; --bg:#f4f7fb; --bg2:#eaf0f7; --panel:#ffffff; --panel2:#f6f9fc; --ink:#0f1b2b; --muted:#5c6b7e; --dim:#5f6e83; --ok-ink:#166534; --line:#dfe6ee;
     --accent:#2563eb; --accent2:#06b6d4; --accent-soft:rgba(37,99,235,.10); --ok:#16a34a; --warn:#dc2626; --amber:#b45309;
     --shadow:0 1px 2px rgba(15,27,43,.05), 0 8px 24px -12px rgba(15,27,43,.18);
     --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
   :root[data-theme="dark"] {
-    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#6b7b91; --line:#1e2d45;
+    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#8190a6; --ok-ink:#22c55e; --line:#1e2d45;
     --accent:#4f8cff; --accent2:#22d3ee; --accent-soft:rgba(79,140,255,.14); --ok:#22c55e; --warn:#f87171; --amber:#fbbf24;
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#6b7b91; --line:#1e2d45;
+    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#8190a6; --ok-ink:#22c55e; --line:#1e2d45;
     --accent:#4f8cff; --accent2:#22d3ee; --accent-soft:rgba(79,140,255,.14); --ok:#22c55e; --warn:#f87171; --amber:#fbbf24;
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
   } }
@@ -98,6 +98,18 @@
   .toolbar .label { font-size: 13px; color: var(--dim); margin-right: 2px; }
   .iconbtn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .iconbtn.done { border-color: var(--ok); color: var(--ok); }
+  .exportmenu { position: relative; }
+  .exportmenu > summary { list-style: none; } .exportmenu > summary::-webkit-details-marker { display: none; }
+  .exportmenu .caret { font-size: 10px; color: var(--muted); }
+  .exportmenu[open] > summary { border-color: var(--accent); }
+  .exportmenu .menu { position: absolute; z-index: 1100; top: calc(100% + 6px); left: 0; min-width: 220px; display: flex; flex-direction: column; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+  .menuitem { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: 500 13px inherit; font-family: inherit; text-align: left; cursor: pointer; }
+  .menuitem:hover, .menuitem:focus-visible { background: var(--panel2); }
+  .menuitem svg { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .toolbar.busy .exportmenu { pointer-events: none; opacity: .5; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  tbody tr.clickable:focus-visible { outline-offset: -2px; background: var(--panel2); }
+  .leaflet-marker-icon:focus-visible { outline: none; } .leaflet-marker-icon:focus-visible .pin { box-shadow: 0 0 0 3px var(--accent); }
 
   .mapcard { position: relative; overflow: hidden; }
   #map { height: 520px; background: var(--sea); }  /* matches the restyled ocean, so a zoomed-out world has no grey bands */
@@ -143,7 +155,7 @@
   .latbar { width: 90px; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; flex: none; }
   .latbar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
   .m { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
-  .m-exchange, .m-router, .m-measured, .m-server { background: rgba(22,163,74,.13); color: var(--ok); }
+  .m-exchange, .m-router, .m-measured, .m-server { background: rgba(22,163,74,.13); color: var(--ok-ink); }
   .m-estimated { background: rgba(217,119,6,.14); color: var(--amber); }
   .m-registered { background: var(--panel2); color: var(--muted); }
 
@@ -252,21 +264,18 @@
 
   <div class="results" id="results" hidden>
     <div class="card story" id="story" hidden></div>
-    <div class="card summary" id="summary"></div>
-    <div class="card cmp" id="metrics" hidden></div>
-    <div class="card cmp" id="cmp" hidden></div>
-    <div class="card path" id="borders"></div>
-    <div class="card path" id="path" hidden></div>
-    <div class="card path" id="route" hidden></div>
-
     <div class="toolbar">
-      <span class="label" data-t="share">Share:</span>
-      <button class="iconbtn primary" type="button" data-act="text"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span data-t="copy_text">Copy as text</span></button>
-      <button class="iconbtn" type="button" data-act="md"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span data-t="copy_md">Copy as Markdown</span></button>
-      <button class="iconbtn" type="button" data-act="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span data-t="copy_link">Copy link</span></button>
-      <button class="iconbtn" type="button" data-act="json"><svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span data-t="copy_json">Copy JSON</span></button>
-      <button class="iconbtn" type="button" data-act="download"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-t="download">Download .txt</span></button>
-      <button class="iconbtn" type="button" data-act="image"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/></svg><span data-t="save_image">Save map image</span></button>
+      <button class="iconbtn primary" type="button" data-act="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span data-t="copy_link">Copy link</span></button>
+      <details class="exportmenu" id="export">
+        <summary class="iconbtn"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></svg><span data-t="export">Export</span><span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="menu" role="menu">
+          <button class="menuitem" role="menuitem" type="button" data-act="text"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span data-t="copy_text">Copy as text</span></button>
+          <button class="menuitem" role="menuitem" type="button" data-act="md"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span data-t="copy_md">Copy as Markdown</span></button>
+          <button class="menuitem" role="menuitem" type="button" data-act="json"><svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span data-t="copy_json">Copy JSON</span></button>
+          <button class="menuitem" role="menuitem" type="button" data-act="download"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-t="download">Download .txt</span></button>
+          <button class="menuitem" role="menuitem" type="button" data-act="image"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/></svg><span data-t="save_image">Save map image</span></button>
+        </div>
+      </details>
       <div class="spacer"></div>
       <button class="iconbtn" type="button" id="dual" data-act="dual" data-t="dual" hidden></button>
       <button class="iconbtn" type="button" data-act="again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span data-t="again">Run again</span></button>
@@ -276,6 +285,12 @@
       <div id="map"></div>
       <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span><span id="legend-cable" hidden><i class="dot" style="border-radius:0;height:0;border-top:3px dashed var(--amber)"></i><span data-t="cable_legend">possible cable</span></span></div>
     </div>
+    <div class="card summary" id="summary"></div>
+    <div class="card cmp" id="metrics" hidden></div>
+    <div class="card cmp" id="cmp" hidden></div>
+    <div class="card path" id="borders"></div>
+    <div class="card path" id="path" hidden></div>
+    <div class="card path" id="route" hidden></div>
 
     <section id="machine" class="card story" hidden>
       <div class="tools">
@@ -347,6 +362,7 @@
   var lang = pickLang();
   function t(key, vars, lng) {
     lng = lng || lang;
+    if (vars && vars.n === 1 && (STR[lng] || STR.en)[key + '_one'] != null) key += '_one';
     var s = (STR[lng] && STR[lng][key] != null) ? STR[lng][key] : STR.en[key];
     if (s == null) return key;
     return s.replace(/\{(\w+)\}/g, function (_, k) { return vars && vars[k] != null ? vars[k] : ''; });
@@ -600,6 +616,7 @@
   document.querySelector('.toolbar').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-act]'); if (!b || !last) return;
     var a = b.getAttribute('data-act');
+    $('export').open = false;
     if (last.private && a !== 'again' && a !== 'dual' && !window.confirm(t('export_warning'))) return;
     if (a === 'text') copy(textReport(last), t('t_text'));
     else if (a === 'md') copy(mdReport(last), t('t_md'));
@@ -614,6 +631,14 @@
       setTimeout(function () { URL.revokeObjectURL(u); }, 1000);
     }
   });
+
+  document.addEventListener('click', function (e) { if ($('export').open && !e.target.closest('#export')) $('export').open = false; });
+  $('export').addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && this.open) { this.open = false; this.querySelector('summary').focus(); }
+    var items = [].slice.call(this.querySelectorAll('.menuitem')), i = items.indexOf(document.activeElement);
+    if (this.open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  });
+  $('export').addEventListener('toggle', function () { if (this.open) this.querySelector('.menuitem').focus(); });
 
   /* ---------- map ---------- */
   function ensureMap() {
@@ -670,7 +695,9 @@
         return esc(n.src ? t('p_start') : t('p_hop', { n: n.hop })) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '');
       }).join('<br>');
       pins.push({ at: [gr.lat, gr.lon], text: labels.join(' · '), kind: isSrc ? 'src' : isDst ? 'dst' : / weak/.test(cls) ? 'weak' : 'hop' });
-      var m = L.marker([gr.lat, gr.lon], { icon: icon, riseOnHover: true }).bindPopup(html, { maxWidth: 360 }).addTo(layer);
+      var name = gr.items.map(function (n) { return n.src ? t('p_start') : t('p_hop', { n: n.hop }); }).join(', ') + ' · ' + locationLabel(gr.geo).replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim();
+      var m = L.marker([gr.lat, gr.lon], { icon: icon, riseOnHover: true, title: name }).bindPopup(html, { maxWidth: 360 }).addTo(layer);
+      var el = m.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', name); }
       gr.items.forEach(function (n) { markersByHop[n.src ? 0 : n.hop] = m; });
     });
     if (keepView === 'grow') keepView = pts.length === drawMap.n && !drawMap.timer;
@@ -952,7 +979,12 @@
         '<td class="num' + (n.loss > 0 ? ' loss-bad' : '') + '">' + (n.src || n.loss == null ? '' : n.loss.toFixed(0) + '%') + '</td>' +
         '<td class="num">' + lat + '</td><td class="num hide-sm dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
       var mk = markersByHop[n.src ? 0 : n.hop];
-      if (mk) { tr.className = 'clickable'; tr.addEventListener('click', function (e) { if (e.target.closest('.cp, .wrong')) return; map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }); }
+      if (mk) {
+        var show = function () { map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); $('map').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); };
+        tr.className = 'clickable'; tr.tabIndex = 0;
+        tr.addEventListener('click', function (e) { if (e.target.closest('.cp, .wrong')) return; show(); });
+        tr.addEventListener('keydown', function (e) { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(); } });
+      }
       tb.appendChild(tr);
     });
   }
@@ -965,6 +997,7 @@
   var timer = null;
   function progress(on) {
     document.querySelectorAll('.toolbar button').forEach(function (b) { b.disabled = on; });
+    document.querySelector('.toolbar').classList.toggle('busy', on); if (on) $('export').open = false;
     clearInterval(timer); var bar = prog.querySelector('i');
     if (!on) { bar.style.width = '100%'; setTimeout(function () { prog.classList.remove('on'); bar.style.width = '0'; }, 300); return; }
     prog.classList.add('on'); var t0 = Date.now();
