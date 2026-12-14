@@ -23,8 +23,9 @@ from geo import (KM_PER_MS_RTT, SLACK_KM, city_candidate, describe, fits,  # noq
                  from_router_name, km, norm, registered_candidate)
 import mmdb  # noqa: E402
 import cables  # noqa: E402
+import atlas_evidence  # noqa: E402
 
-VERSION = "1.3.0"
+VERSION = "1.5.0-beta.1"
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
 MAX_CONCURRENT = int(os.environ.get("MENZIL_MAX_TRACES", "3"))  # mtr runs at once, server-wide
@@ -736,7 +737,7 @@ def source_geo(version=4):
     if km((g["lat"], g["lon"]), (near[2], near[3])) <= 40 and near[1] == g.get("countryCode"):
         city, region = near[0].split(", ")[0], (near[0].split(", ") + [region])[1]
     label = ", ".join(x for x in (city, region, g.get("countryCode")) if x)
-    return ip, {"label": label, "city": city, "lat": g["lat"], "lon": g["lon"], "method": "server", "as": g.get("as")}
+    return ip, {"label": label, "countryCode": g.get("countryCode"), "city": city, "lat": g["lat"], "lon": g["lon"], "method": "server", "as": g.get("as")}
 
 
 def visitor_info(ip):
@@ -786,6 +787,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             return self.wfile.write(b)
+        match = re.search(r"/api/anycast/([a-z2-7]{10})$", path)
+        if match:
+            saved = load_result(match.group(1))
+            if not saved or saved.get("private") or not is_public(saved.get("ip")) or saved["ip"] == visitor:
+                return self.fail(404, "no_result", "A saved public trace is required.")
+            evidence = atlas_evidence.check(saved["ip"])
+            if evidence is None:
+                return self.fail(503, "atlas_busy", "Atlas evidence is unavailable.", retry=60)
+            return self.send_json(200, evidence)
         m = re.search(r"/api/r/([^/]*)$", path)
         if m:                                            # a saved trace never changes, so browsers may keep it
             r = load_result(m.group(1))

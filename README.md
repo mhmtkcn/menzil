@@ -83,6 +83,34 @@ between measurements.
   a snapshot, not a long-term estimate.
 - Paste an HTTP or HTTPS URL to trace just the hostname. The browser strips
   credentials, port, path, query and fragment before requesting the trace.
+- **Estimated border crossings.** Flags show the countries of mapped points
+  in order, including the source when known. Consecutive repeats collapse.
+  A question mark marks a gap. Changes between known points can miss transit
+  countries and mislocated hops can add apparent crossings. A return to the
+  origin country is flagged only if the destination replied. This is not
+  evidence of a legal jurisdiction, a specific cable path or a routing fault.
+- **Time Machine.** Open saved public links or run a fresh comparison.
+  Use the slider, step buttons or Play below the map to compare consecutive
+  snapshots for one target and IP family. The timeline highlights changes in
+  responding hops, networks, countries, mean destination RTT and likely cables.
+  Playback only reads existing results. The local index keeps up to 200
+  result IDs, targets, times and IP versions per browser and deployment path.
+  Clearing a timeline removes its local entries only. No global search of
+  saved destinations is exposed. Private and unsaved traces are excluded.
+- **Anycast evidence.** On a saved public result, click *Check RIPE Atlas*
+  to send the destination IP to the [RIPE Atlas API](https://atlas.ripe.net/docs/apis/rest-api-reference/measurements/).
+  This reads current public ping results, even when viewing an older trace.
+  No API key, new measurements or Atlas credits are required. Up to two
+  running measurements and 80 fast probes per measurement are considered.
+  Each probe needs at least two replies from the exact IP in the past hour.
+  Paired observations must be within five minutes. A pair conflicts if probe
+  separation through Earth exceeds 150 km × the sum of median RTTs in ms,
+  plus 300 km of allowance. One conflict suggests possible anycast. A second
+  conflict sharing neither probe suggests likely anycast. Probe positions,
+  clock errors, proxies or routing changes can mislead this heuristic.
+  Probe countries are not serving sites. Insufficient evidence never rules
+  out anycast. Responses are cached for 15 minutes, with at most six new
+  lookups per minute and two simultaneous lookups across the instance.
 - **Live.** Hops appear on the map as they answer, instead of all at once
   when `mtr` finishes
 - **Big jumps explained.** Where latency rises sharply and stays up, the hop
@@ -196,7 +224,7 @@ On Debian or Ubuntu:
 
     apt install mtr-tiny python3
     mkdir -p /opt/menzil /var/www/menzil
-    cp menzil.py geo.py mmdb.py cities.py cables.py /opt/menzil/
+    cp menzil.py geo.py mmdb.py cities.py cables.py atlas_evidence.py /opt/menzil/
     cp -r web/. /var/www/menzil/
     cp menzil.service /etc/systemd/system/     # set MENZIL_CONTACT
     systemctl enable --now menzil
@@ -257,6 +285,7 @@ Environment variables, set in the systemd unit:
     GET /mtr/api?me=1&pow=CHALLENGE:N            private trace to the visitor
     Add &private=1 to skip cache reads, writes and saving for any target.
     Add &fresh=1 to request a new sample and update the public cache.
+    GET /mtr/api/anycast/ID                      current evidence for a saved public result
     GET /mtr/api/r/ID                             a saved trace
     GET /mtr/api/info                             where this server is, whether it
                                                   can trace over IPv6, and the
@@ -284,6 +313,7 @@ errors before the trace starts come back as plain JSON, as without it.
 
     python3 -m unittest discover -v -s tests
     node --test tests/*.test.js
+    python3 tests/browser_smoke.py  # requires Chrome or Chromium
 
 Offline tests for router-name parsing, the speed-of-light check, input
 checks, `mtr` output parsing, hop placement and geographic evidence, the browser check, the limits,
