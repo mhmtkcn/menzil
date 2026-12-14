@@ -1,0 +1,44 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { target, compare, efficiency } = require('../web/metrics.js');
+
+const old = { target: 'example.com', ip: '192.0.2.2', id: 'one',
+  source: { geo: { lat: 0, lon: 0 } }, hops: [
+    { ip: '192.0.2.1', avg: 5 },
+    { ip: '192.0.2.2', avg: 190, best: 15, geo: { lat: 0, lon: 9 } }
+  ] };
+const next = { ...old, id: 'two' };
+
+test('only the hostname of pasted URLs is used', () => {
+  assert.equal(target(' https://EXAMPLE.com:443/path?key=secret#fragment '), 'example.com');
+  assert.equal(target('http://[2001:db8::1]/'), '2001:db8::1');
+  assert.equal(target('2001:db8::1'), '2001:db8::1');
+  assert.equal(target('https://'), '');
+});
+
+test('fiber estimate compares the displayed mean, not the fastest sample', () => {
+  const m = efficiency(old);
+  assert.equal(Math.round(m.direct), 1001);
+  assert.equal(Math.round(m.extra), 180);
+  assert.equal(efficiency({ ...old, source: {} }), null);
+});
+
+test('missing destination is not a latency improvement', () => {
+  const lost = { ...next, hops: [old.hops[0], {}] };
+  const c = compare(lost, old);
+  assert.equal(c.state, 'partial');
+  assert.equal(c.newMs, undefined);
+  assert.equal(efficiency(lost), null);
+});
+
+test('silent intermediate hop makes an otherwise matching route uncertain', () => {
+  assert.equal(compare({ ...next, hops: [{}, old.hops[1]] }, old).state, 'partial');
+  assert.equal(compare(next, old).state, 'cmp_same');
+  assert.equal(compare({ ...old }, old), null);
+});
+
+test('changes in family, destination and hop have separate labels', () => {
+  assert.equal(compare({ ...next, ip: '2001:db8::1' }, old).state, 'dual');
+  assert.equal(compare({ ...next, ip: '192.0.2.3' }, old).state, 'new_ip');
+  assert.equal(compare({ ...next, hops: [{ ip: '192.0.2.5' }, old.hops[1]] }, old).at, 1);
+});

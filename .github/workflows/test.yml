@@ -15,3 +15,5 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -v -s tests
       - run: python -m py_compile menzil.py geo.py mmdb.py cities.py cables.py
+      - run: node --test tests/*.test.js
+        if: matrix.python == '3.12'

@@ -651,7 +651,9 @@ class RawTrace:
             name = self.name.get(pos)
             a = asn_db.get(ip) if public else None
             num = (a or {}).get("autonomous_system_number")
-            out.append({"hop": pos + 1, "ip": ip, "name": name if name and name != ip else None, "asn": f"AS{num}" if num else None,
+            # Mean absolute difference of consecutive successful RTT samples (ms).
+            jitter = sum(abs(b - a) for a, b in zip(rtts, rtts[1:])) / (len(rtts) - 1) if len(rtts) > 1 else None
+            out.append({"jitter": round(jitter, 3) if jitter is not None else None, "hop": pos + 1, "ip": ip, "name": name if name and name != ip else None, "asn": f"AS{num}" if num else None,
                         "loss": round(100 * max(sent - len(rtts), 0) / sent, 1) if final and sent else (100.0 if final else None),
                         "avg": round(sum(rtts) / len(rtts), 3) if rtts else None, "best": min(rtts) if rtts else None,
                         "worst": max(rtts) if rtts else None, "public": public})
@@ -796,23 +798,27 @@ class Handler(BaseHTTPRequestHandler):
         if not path.endswith("/api"):
             return self.send_json(404, {"error": "not found"})
         q = parse_qs(u.query)
-        target = (q.get("host") or [""])[0][:255].strip()
+        self_trace = "1" in q.get("me", [])
+        target = visitor if self_trace else (q.get("host") or [""])[0].strip()
         fam = {"4": 4, "6": 6}.get((q.get("fam") or [""])[0])
         try:
             ip, flag = resolve(target, fam)
         except InputError as e:
             return self.fail(400, e.code, str(e))
-        hit = cached(ip)
+        # Decide before cache lookup, even for aliases or manually entered addresses.
+        private = "1" in q.get("private", []) or self_trace or (
+            is_public(visitor) and ipaddress.ip_address(visitor) == ipaddress.ip_address(ip))
+        hit = None if private or q.get("fresh") == ["1"] else cached(ip)
         if hit:                                          # no new packets: same answer for everyone for a few minutes
             return self.send_json(200, dict(hit[1], target=target, cached=True, age=int(time.time() - hit[0])))
         if not start_running(client):
             return self.fail(429, "busy_you", "You already have a trace running. It will finish in a few seconds.", retry=5)
         try:
-            return self.run_trace(q, client, target, ip, flag)
+            return self.run_trace(q, client, target, ip, flag, private=private)
         finally:
             stop_running(client)
 
-    def run_trace(self, q, client, target, ip, flag):
+    def run_trace(self, q, client, target, ip, flag, private=False):
         if not pow_ok((q.get("pow") or [""])[0][:200], client):
             return self.fail(403, "pow", "The browser check failed or expired. Reload the page and try again.", pow=True)
         reason = check_limits(client, network_of(ip))
@@ -820,21 +826,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(429, reason[0], reason[1], retry=reason[2])
         if not slots.acquire(blocking=False):
             return self.fail(503, "busy", "The server is busy running other traces. Try again in a few seconds.", retry=5)
-        src, src_g = source_geo(6 if flag == "-6" else 4)
-        loc = Locator(src_g)
-        route = pool.submit(route_of, ip)               # asked while mtr runs
-        result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "cycles": int(CYCLES)}
-        live = (q.get("stream") or [""])[0] == "1"     # newline-delimited JSON: hops appear as they answer
-        if live:
-            self.open_stream()
-            self.emit(dict(result, type="start"))
-
-        def update(rt):
-            hops = rt.hops()
-            loc.ask(hops, rt.named())
-            self.emit({"type": "hops", "hops": loc.place(hops)})
-
+        live = False
         try:
+            src, src_g = source_geo(6 if flag == "-6" else 4)
+            loc = Locator(src_g)
+            route = pool.submit(route_of, ip)               # asked while mtr runs
+            result = {"target": target, "ip": ip, "source": {"ip": src, "geo": src_g}, "cycles": int(CYCLES)}
+            result["private"] = private
+            if q.get("stream") == ["1"]:
+                try:
+                    self.open_stream()
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                live = True
+                self.emit(dict(result, type="start"))
+
+            def update(rt):
+                hops = rt.hops()
+                loc.ask(hops, rt.named())
+                self.emit({"type": "hops", "hops": loc.place(hops)})
+
             hops = trace(ip, flag, update if live else None)
         except Exception:
             if live:
@@ -847,10 +858,11 @@ class Handler(BaseHTTPRequestHandler):
             result["route"] = route.result(timeout=5)
         except Exception:
             result["route"] = None
-        rid = save_result(result)
-        if rid:
-            result["id"] = rid
-        store(ip, result)
+        if not private:
+            rid = save_result(result)
+            if rid:
+                result["id"] = rid
+            store(ip, result)
         counter.add()
         final = dict(result, cached=False, age=0)
         if live:
@@ -866,7 +878,7 @@ class Handler(BaseHTTPRequestHandler):
         self.gone = False
 
     def emit(self, obj):
-        """Send one line of a stream. A visitor who leaves does not stop the trace; it is still saved."""
+        """Send one line of a stream. A visitor who leaves does not stop the trace; normal saving rules still apply."""
         if self.gone:
             return
         try:

@@ -74,10 +74,15 @@ between measurements.
 - Map with the route, hop table with latency bars, and a plain-text report
 - **In short.** A few plain sentences on top: where the traffic went and how
   long it took, which networks carried it, where they swapped it, which sea
-  it probably crossed, and whether the delay fits the distance (fiber needs
-  about 1 ms of round trip per 100 km; more than twice that plus 15 ms is
-  called out, with the hop where the extra delay starts). When the target
-  doesn't answer, it says that many servers ignore probes.
+  it probably crossed and how mean destination RTT compares with an ideal
+  straight fiber path (~100 km per ms of round trip). Mapped distance sums
+  arcs between located hops. It is not measured cable length. Location
+  confidence describes the source of evidence, not a calibrated probability.
+- **Jitter.** Mean absolute difference between consecutive successful RTTs
+  in ms. Omitted in the UI with fewer than two replies. Three probes give
+  a snapshot, not a long-term estimate.
+- Paste an HTTP or HTTPS URL to trace just the hostname. The browser strips
+  credentials, port, path, query and fragment before requesting the trace.
 - **Live.** Hops appear on the map as they answer, instead of all at once
   when `mtr` finishes
 - **Big jumps explained.** Where latency rises sharply and stays up, the hop
@@ -109,13 +114,21 @@ between measurements.
   `curl https://your.host/mtr/api/ip` prints just the address.
 - Copy as text, Markdown or JSON, download a `.txt`, or save the map as a
   PNG with a caption
-- **Permanent links.** Every trace is saved under a short id
+- **Private traces.** Tracing the requesting IP is automatically private.
+  The private checkbox extends this to other targets. Private traces bypass
+  shared results, create no saved trace or recent entry and have no permalink.
+  Exports still contain IP addresses. Reverse proxy logs and external lookups
+  may still process addresses. Existing saved links keep their original retention.
+- **Permanent links.** By default, public traces are saved under a short id
   (`/mtr/?r=k3f9x2abcd`), so a link pasted into a ticket shows the same
   result next month instead of tracing again. Saved traces never change, so
   browsers cache them.
-- **Compare.** *Run again and compare* traces the same host and shows what
+- **Compare.** *Run again and compare* takes a fresh sample and shows what
   changed: where the path differs, the latency and the networks. The link
-  (`?r=NEW&vs=OLD`) keeps the comparison.
+  (`?r=NEW&vs=OLD`) keeps the comparison when both results are saved.
+  Missing replies may make a comparison inconclusive. Latency deltas require
+  replies from the same destination IP. Compare IPv4 and IPv6 runs the other
+  family for a hostname and displays the two paths side by side.
 - **IPv4 or IPv6.** When the server has both, visitors can pick one or let
   Menzil choose
 - **English, Turkish, Spanish and Portuguese,** picked from the browser's
@@ -134,8 +147,9 @@ can't be turned into an attack or scanning tool:
 - **Tiny, fixed probes.** Each trace is `mtr` with 3 ICMP probes per hop
   and at most 30 hops: about 90 small packets, sent one second apart.
   Visitors can't change the count, size, rate or protocol.
-- **Results are reused.** A target traced in the last 5 minutes gets the
-  saved result. No new packets are sent, however many people ask.
+- **Results are reused.** Normal public requests reuse the last result for
+  five minutes by default. Private and fresh traces still require the browser
+  check and are subject to the same limits as any uncached trace.
 - **Per-target limit.** At most 10 fresh traces an hour into one target
   network (a /24, or a /48 for IPv6), whoever asks. Sweeping a network
   stops there.
@@ -240,6 +254,9 @@ Environment variables, set in the systemd unit:
     GET /mtr/api?host=example.com&pow=CHALLENGE:N  trace a host; add &fam=4 or &fam=6
                                                   to pick the IP version, and &stream=1
                                                   to get hops as they answer
+    GET /mtr/api?me=1&pow=CHALLENGE:N            private trace to the visitor
+    Add &private=1 to skip cache reads, writes and saving for any target.
+    Add &fresh=1 to request a new sample and update the public cache.
     GET /mtr/api/r/ID                             a saved trace
     GET /mtr/api/info                             where this server is, whether it
                                                   can trace over IPv6, and the
@@ -266,6 +283,7 @@ errors before the trace starts come back as plain JSON, as without it.
 ## Test
 
     python3 -m unittest discover -v -s tests
+    node --test tests/*.test.js
 
 Offline tests for router-name parsing, the speed-of-light check, input
 checks, `mtr` output parsing, hop placement and geographic evidence, the browser check, the limits,
