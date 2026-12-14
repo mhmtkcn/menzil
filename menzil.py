@@ -24,7 +24,8 @@ from geo import (KM_PER_MS_RTT, SLACK_KM, city_candidate, describe, fits,  # noq
 import mmdb  # noqa: E402
 import cables  # noqa: E402
 
-VERSION = "1.5.0-beta.3"
+VERSION = "1.5.0-beta.4"
+IPMAP = os.environ.get("MENZIL_IPMAP", "0") == "1"
 ENRICH_SECONDS = 1.0  # shared post-mtr wait for optional IPmap and RIPEstat data
 LISTEN = (os.environ.get("MENZIL_ADDR", "127.0.0.1"), int(os.environ.get("MENZIL_PORT", "8090")))
 CYCLES = os.environ.get("MENZIL_CYCLES", "3")           # probes per hop
@@ -703,8 +704,7 @@ def optional_result(job, deadline):
 
 
 class Locator:
-    """Places the hops of one trace. RIPE IPmap is asked in the background as soon as a hop's
-    name and timing are known, so most answers are in by the time mtr finishes."""
+    """Use local data first. Remote hop lookups require explicit operator opt-in."""
 
     def __init__(self, src_geo):
         self.src_geo, self.jobs, self.registered = src_geo, {}, {}
@@ -717,7 +717,7 @@ class Locator:
 
     def place(self, hops, deadline=None):
         final = deadline is not None
-        if final:
+        if final and IPMAP:
             self.ask(hops)
         # Remember misses too. Hop timing may change, but local records do not.
         missing = {h["ip"] for h in hops if h["public"]} - self.registered.keys()
@@ -798,7 +798,7 @@ class Handler(BaseHTTPRequestHandler):
             you = visitor if is_public(visitor) else None
             return self.send_json(200, {"ip": ip, "city": g and g.get("city"), "label": g and g["label"], "asn": asn or None,
                                         "contact": CONTACT, "ipv6": bool(source_ip(6)), "saves": SAVE, "you": you, "you_info": visitor_info(you),
-                                        "cables": CABLES, "traces": traces_run(), "version": VERSION})
+                                        "cables": CABLES, "ipmap": IPMAP, "traces": traces_run(), "version": VERSION})
         if path.endswith("/api/ip"):                     # `curl .../mtr/api/ip` prints your address
             b = (visitor + "\n").encode()
             self.send_response(200)
@@ -864,7 +864,8 @@ class Handler(BaseHTTPRequestHandler):
 
             def update(rt):
                 hops = rt.hops()
-                loc.ask(hops, rt.named())
+                if IPMAP:
+                    loc.ask(hops, rt.named())
                 self.emit({"type": "hops", "hops": loc.place(hops)})
 
             hops = trace(ip, flag, update if live else None)

@@ -28,6 +28,13 @@ class TraceModes(unittest.TestCase):
         self.h.path = "/api?" + query
         self.h.do_GET()
 
+    def test_streaming_skips_remote_hop_jobs_by_default(self):
+        with patch.object(m, "IPMAP", False):
+            m.trace.side_effect = lambda ip, fam, callback: callback(Mock()) or []
+            self.request("me=1&stream=1")
+            m.Locator.return_value.ask.assert_not_called()
+            self.assertEqual(self.h.emit.call_args.args[0]["type"], "done")
+
     def test_personal_and_explicit_private_results_are_isolated(self):
         for query in ("me=1", "host=8.8.8.8", "host=9.9.9.9&private=1"):
             self.request(query)
@@ -85,6 +92,17 @@ class TraceModes(unittest.TestCase):
 
 
 class SpeedTests(unittest.TestCase):
+    def test_remote_geolocation_requires_opt_in(self):
+        rt = m.RawTrace("8.8.8.8")
+        rt.feed("h 0 8.8.8.8")
+        rt.feed("p 0 10000 1")
+        for enabled in (False, True):
+            with patch.multiple(m, IPMAP=enabled, pool=Mock(), geolocate=Mock(return_value={}),
+                                needs_ipmap=Mock(return_value=True)):
+                m.pool.submit.return_value.result.return_value = None
+                m.Locator(None).place(rt.hops(final=True), deadline=0)
+                self.assertEqual(m.pool.submit.call_count, int(enabled))
+
     def test_one_lookup_per_address_including_misses(self):
         locator = m.Locator(None)
         rt = m.RawTrace("8.8.8.8")

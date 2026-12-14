@@ -1,7 +1,7 @@
 // Served only by browser_smoke.py, before the production scripts.
 (() => {
   const saved = new Map();
-  let count = 0;
+  let count = 0, challenges = 0;
   const node = id => document.getElementById(id);
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const assert = (ok, why) => { if (!ok) throw new Error(why); };
@@ -9,14 +9,14 @@
     label: cc, countryCode: cc, method: 'measured' });
   window.fetch = async url => {
     if (url === 'api/info') return Response.json({ you: '192.0.2.4', ipv6: true });
-    if (url === 'api/challenge') return Response.json({ bits: 0, challenge: 'fixture' });
+    if (url === 'api/challenge') { challenges++; return Response.json({ bits: 0, challenge: 'fixture' }); }
     if (url.startsWith('api/r/')) return Response.json(saved.get(url.slice(6)));
     const q = new URL(url, location.href).searchParams;
     const ip = q.has('me') ? '192.0.2.4' : '192.0.2.1';
     const d = { target: q.get('host') || ip, ip, private: q.has('private'), cycles: 3,
       time: 1700000000 + (++count * 86400), source: { ip: '192.0.2.5', geo: geo('BR') },
-      hops: [{ hop: 1, ip: '192.0.2.3', geo: geo('US'), avg: 80, best: 79, worst: 81, asn: 'AS64500' },
-             { hop: 2, ip, geo: geo('BR'), avg: 130 + count, best: 125, worst: 140, jitter: 5 }] };
+      hops: [{ hop: 1, ip: '192.0.2.3', geo: geo('US'), loss: 33.3, avg: 80, best: 79, worst: 81, asn: 'AS64500' },
+             { hop: 2, ip, geo: geo('BR'), loss: count === 2 ? 33.3 : 0, avg: 130 + count, best: 125, worst: 140, jitter: 5 }] };
     if (!d.private) {
       d.id = 'aaaaaaaaa' + String.fromCharCode(96 + count);
       saved.set(d.id, d);
@@ -37,12 +37,16 @@
   window.addEventListener('load', async () => {
     try {
       await wait(100);
+      assert(challenges === 0, 'idle browser work');
       node('host').value = 'https://example.com/test?q=secret';
       node('go').click(); await wait(150);
       assert(node('results').classList.contains('live') && node('map').querySelector('.pin'), 'live map');
       assert(!node('tbody').children.length, 'no table rebuild while streaming');
       await wait(400);
       assert(node('tbody').children.length === 3, 'completed hops');
+      assert(node('tbody').textContent.includes('🇺🇸'), 'per-hop flag');
+      assert(node('story').textContent.includes('intermediate hops'), 'intermediate replies');
+      assert(challenges === 1, 'one challenge per trace');
       assert(!node('txt').textContent, 'lazy report');
       node('report').open = true; await wait(50);
       assert(node('txt').textContent.includes('example.com'), 'report on demand');
@@ -50,11 +54,12 @@
       assert(node('host').value === 'example.com', 'URL');
       assert(node('borders').textContent.includes('2 country changes'), 'borders');
       document.querySelector('[data-act=again]').click(); await wait(150);
+      assert(node('story').textContent.includes('33%'), 'destination replies');
       assert(!node('transport').hidden, 'timeline');
       node('play').click(); await wait(200);
       assert(location.search === '?r=aaaaaaaaaa', 'first frame');
       await wait(3400);
-      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2, 'replay');
+      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 2, 'replay');
       for (const lang of ['tr', 'es', 'pt', 'en']) {
         node('lang').value = lang;
         node('lang').dispatchEvent(new Event('change'));

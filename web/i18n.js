@@ -3,6 +3,8 @@
    Values marked "html" may contain links; everything else is plain text. */
 window.MENZIL_STRINGS = {
   en: {
+    dst_missed: "The destination missed {pct}% of probes in this sample. Repeat the trace before drawing conclusions.",
+    mid_missed: "Some intermediate hops missed probes, but the destination answered all of them. Routers may limit ICMP replies.",
     borders: "Estimated border crossings",
     transitions: "{n} country changes between mapped points",
     return_home: "Possible detour abroad and back",
@@ -36,7 +38,7 @@ window.MENZIL_STRINGS = {
     brand: 'visual traceroute', source: 'Source', theme: 'Theme', theme_aria: 'Switch light or dark mode', lang_aria: 'Language',
     live: 'Live from {place}', this_server: 'this server',
     h1: 'See where your packets <span>actually go</span>.',
-    sub: 'Type a hostname or IP. We run <code>mtr</code> {from} and put every hop on the map, located by router names, internet exchange records, RIPE IPmap measurements and the speed of light.',
+    sub: 'Type a hostname or IP. We run <code>mtr</code> {from} and put every hop on the map, located by router names, internet exchange records and the speed of light.',
     from_city: 'from {city}', from_server: 'from this server',
     placeholder: 'example.com or 8.8.8.8', host_aria: 'Hostname or IP address', trace: 'Trace', fam_aria: 'IP version', auto: 'Auto',
     try: 'Try:', recent: 'Recent:',
@@ -79,6 +81,8 @@ window.MENZIL_STRINGS = {
     e_no_result: 'That saved trace does not exist or has expired.', e_unexpected: 'Unexpected response from the server.', e_unreachable: 'Could not reach the trace service.'
   },
   tr: {
+    dst_missed: "Bu ölçümde hedef, sorguların %{pct} kadarını yanıtlamadı. Sonuç çıkarmadan önce izlemeyi tekrarlayın.",
+    mid_missed: "Bazı ara noktalar sorguları yanıtsız bıraktı ancak hedef tümüne yanıt verdi. Yönlendiriciler ICMP yanıtlarını sınırlayabilir.",
     borders: "Tahmini sınır geçişleri",
     transitions: "Haritadaki noktalar arasında {n} ülke değişimi",
     return_home: "Olası yurt dışı geçişi ve dönüş",
@@ -112,7 +116,7 @@ window.MENZIL_STRINGS = {
     brand: 'görsel traceroute', source: 'Kaynak kod', theme: 'Tema', theme_aria: 'Açık veya koyu moda geç', lang_aria: 'Dil',
     live: 'Canlı: {place}', this_server: 'bu sunucu',
     h1: 'Paketlerinizin <span>gerçekte nereye gittiğini</span> görün.',
-    sub: 'Bir alan adı veya IP adresi yazın. <code>mtr</code> komutunu {from} çalıştırıp her atlamayı haritaya yerleştiriyoruz. Konumları yönlendirici adları, internet değişim noktası kayıtları, RIPE IPmap ölçümleri ve ışık hızı belirler.',
+    sub: 'Bir alan adı veya IP adresi yazın. <code>mtr</code> komutunu {from} çalıştırıp her atlamayı haritaya yerleştiriyoruz. Konumları yönlendirici adları, internet değişim noktası kayıtları ve ışık hızı belirler.',
     from_city: '{city} konumundaki sunucudan', from_server: 'bu sunucudan',
     placeholder: 'ornek.com veya 8.8.8.8', host_aria: 'Alan adı veya IP adresi', trace: 'İzle', fam_aria: 'IP sürümü', auto: 'Otomatik',
     try: 'Deneyin:', recent: 'Son aramalar:',
@@ -155,6 +159,8 @@ window.MENZIL_STRINGS = {
     e_no_result: 'Bu kayıtlı izleme yok veya süresi dolmuş.', e_unexpected: 'Sunucudan beklenmeyen bir yanıt geldi.', e_unreachable: 'İzleme hizmetine ulaşılamadı.'
   },
   es: {
+    dst_missed: "El destino no respondió al {pct}% de las sondas de esta muestra. Repite el rastreo antes de sacar conclusiones.",
+    mid_missed: "Algunos saltos intermedios omitieron respuestas, pero el destino respondió a todas las sondas. Los routers pueden limitar las respuestas ICMP.",
     borders: "Cruces fronterizos estimados",
     transitions: "{n} cambios de país entre puntos del mapa",
     return_home: "Posible desvío al extranjero y regreso",
@@ -188,7 +194,7 @@ window.MENZIL_STRINGS = {
     brand: 'traceroute visual', source: 'Código', theme: 'Tema', theme_aria: 'Cambiar entre modo claro y oscuro', lang_aria: 'Idioma',
     live: 'En vivo desde {place}', this_server: 'este servidor',
     h1: 'Mira a dónde van <span>realmente</span> tus paquetes.',
-    sub: 'Escribe un nombre de host o una IP. Ejecutamos <code>mtr</code> {from} y ubicamos cada salto en el mapa según los nombres de los routers, los registros de puntos de intercambio de internet, las mediciones de RIPE IPmap y la velocidad de la luz.',
+    sub: 'Escribe un nombre de host o una IP. Ejecutamos <code>mtr</code> {from} y ubicamos cada salto en el mapa según los nombres de los routers, los registros de puntos de intercambio de internet y la velocidad de la luz.',
     from_city: 'desde {city}', from_server: 'desde este servidor',
     placeholder: 'ejemplo.com o 8.8.8.8', host_aria: 'Nombre de host o dirección IP', trace: 'Rastrear', fam_aria: 'Versión de IP', auto: 'Auto',
     try: 'Prueba:', recent: 'Recientes:',
@@ -231,6 +237,8 @@ window.MENZIL_STRINGS = {
     e_no_result: 'Ese rastreo guardado no existe o ya expiró.', e_unexpected: 'Respuesta inesperada del servidor.', e_unreachable: 'No se pudo conectar con el servicio de rastreo.'
   },
   pt: {
+    dst_missed: "O destino não respondeu a {pct}% das sondas nesta amostra. Repita o rastreamento antes de tirar conclusões.",
+    mid_missed: "Alguns saltos intermediários deixaram de responder, mas o destino respondeu a todas as sondas. Roteadores podem limitar respostas ICMP.",
     borders: "Fronteiras estimadas",
     transitions: "{n} mudanças de país entre pontos do mapa",
     return_home: "Possível desvio pelo exterior e retorno",
@@ -264,7 +272,7 @@ window.MENZIL_STRINGS = {
     brand: 'traceroute visual', source: 'Código', theme: 'Tema', theme_aria: 'Alternar entre modo claro e escuro', lang_aria: 'Idioma',
     live: 'Ao vivo de {place}', this_server: 'este servidor',
     h1: 'Veja para onde seus pacotes <span>realmente vão</span>.',
-    sub: 'Digite um nome de host ou um IP. Executamos o <code>mtr</code> {from} e colocamos cada salto no mapa, localizado por nomes de roteadores, registros de pontos de troca de tráfego, medições do RIPE IPmap e a velocidade da luz.',
+    sub: 'Digite um nome de host ou um IP. Executamos o <code>mtr</code> {from} e colocamos cada salto no mapa, localizado por nomes de roteadores, registros de pontos de troca de tráfego e a velocidade da luz.',
     from_city: 'a partir de {city}', from_server: 'a partir deste servidor',
     placeholder: 'exemplo.com ou 8.8.8.8', host_aria: 'Nome de host ou endereço IP', trace: 'Rastrear', fam_aria: 'Versão do IP', auto: 'Auto',
     try: 'Experimente:', recent: 'Recentes:',

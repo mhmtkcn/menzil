@@ -35,8 +35,9 @@ passes a physics check:
 2. **Router names.** Operators name routers after the city they are in:
    `mia1`, `dfw01`, `londen12`, `sao-paulo`, `miamfl02`. Menzil knows about
    120 cities by their airport, CLLI and common operator codes.
-3. **Measurements.** RIPE IPmap locates addresses by pinging them from RIPE
-   Atlas probes around the world.
+3. **Optional measurements.** With `MENZIL_IPMAP=1`, unresolved public hops
+   can use RIPE IPmap. The default skips per-hop web requests, so fewer
+   locations may be available on paths with little router-name evidence.
 4. **Registration.** The registered location, from a local copy of DB-IP's
    free database, as a last resort.
 
@@ -97,6 +98,11 @@ between measurements.
   result IDs, targets, times and IP versions per browser and deployment path.
   Clearing a timeline removes its local entries only. No global search of
   saved destinations is exposed. Private and unsaved traces are excluded.
+- **Hop context.** Flags appear in the hop table and map popups. The summary
+  distinguishes missing ICMP replies at intermediate hops from missed replies
+  at the destination. Neither establishes application packet loss.
+- **Browser work.** The proof-of-work challenge runs only when requesting
+  a trace. Opening a saved link and replaying history require no puzzle.
 - **Live.** The map updates as hops answer. The table and analysis appear
   once the trace finishes. Plain text is generated on demand. All optional
   RIPE IPmap and RIPEstat lookups share one second of waiting after `mtr`
@@ -176,8 +182,7 @@ can't be turned into an attack or scanning tool:
   doesn't take every slot. Refused requests don't count against anyone, and
   the page shows how long to wait before trying again.
 - **Browser check instead of a CAPTCHA.** Before a fresh trace, the page
-  solves a small proof-of-work puzzle (about a second of CPU, done in the
-  background while the visitor types). Each puzzle is signed for the
+  solves a proof-of-work puzzle when the visitor requests a trace. Each puzzle is signed for the
   visitor's network, expires in 10 minutes, and buys one trace. The puzzle
   gets harder with use: after two traces in ten minutes, each further one
   doubles the work (up to 256 times), and puzzles solved earlier while the
@@ -236,6 +241,7 @@ Environment variables, set in the systemd unit:
 
     MENZIL_ADDR         address to listen on (default 127.0.0.1)
     MENZIL_PORT         port (default 8090)
+    MENZIL_IPMAP        1 to allow external hop geolocation (default 0)
     MENZIL_CYCLES       probes per hop (default 3)
     MENZIL_MAX_TRACES   traces running at once, server-wide (default 3)
     MENZIL_RATE         fresh traces per visitor network per minute (default 6)
@@ -312,8 +318,8 @@ every push.
 
 - [PeeringDB](https://www.peeringdb.com/) for exchange prefixes and cities,
   loaded at start and refreshed daily
-- [RIPE IPmap](https://ipmap.ripe.net/) for measured locations, queried per
-  hop, so it sees the addresses of routers on traced paths (not visitors)
+- [RIPE IPmap](https://ipmap.ripe.net/) optionally receives unresolved public
+  hop addresses, which can include the target IP even on private traces.
 - [RIPEstat](https://stat.ripe.net/) for the target's announced prefix and
   RPKI status, queried once per fresh trace with the target address only
 - [DB-IP](https://db-ip.com) IP to City Lite and IP to ASN Lite for

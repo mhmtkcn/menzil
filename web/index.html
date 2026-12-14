@@ -7,12 +7,12 @@
 <title>Menzil · visual traceroute</title>
 <meta property="og:type" content="website">
 <meta property="og:title" content="Menzil · see where your packets actually go">
-<meta property="og:description" content="A visual traceroute: every hop on a map, placed by router names, exchange records, RIPE measurements and the speed of light.">
+<meta property="og:description" content="A visual traceroute: every hop on a map, placed by router names, exchange records and the speed of light.">
 <meta property="og:image" content="https://raw.githubusercontent.com/mhmtkcn/menzil/main/web/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="description" content="Menzil runs a traceroute from this server and shows every hop on a map, placed by router names, internet exchange records, RIPE IPmap measurements and the speed of light.">
+<meta name="description" content="Menzil runs a traceroute from this server and shows every hop on a map, placed by router names, internet exchange records and the speed of light.">
 <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=1.9.4" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=">
 <script>try{var t=localStorage.getItem('mtr-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
@@ -155,7 +155,7 @@
   details.report summary .hint { font-weight: 400; color: var(--dim); font-size: 13px; }
   pre#txt { margin: 0; padding: 16px 18px; border-top: 1px solid var(--line); background: var(--panel2); font: 12.5px/1.6 var(--mono); overflow-x: auto; white-space: pre; border-radius: 0 0 18px 18px; }
 
-  .how { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
   .how div { padding: 12px 14px; font-size: 13px; color: var(--muted); }
   .how b { display: block; margin-bottom: 2px; }
   .note { color: var(--dim); font-size: 13px; margin: 0; }
@@ -234,7 +234,7 @@
   <section class="hero">
     <span class="eyebrow"><i></i><span id="live">Live from this server</span></span>
     <h1 data-t-html="h1">See where your packets <span>actually go</span>.</h1>
-    <p class="sub" id="sub">Type a hostname or IP. We run <code>mtr</code> from this server and put every hop on the map, located by router names, internet exchange records, RIPE IPmap measurements and the speed of light.</p>
+    <p class="sub" id="sub">Type a hostname or IP. We run <code>mtr</code> from this server and put every hop on the map, located by router names, internet exchange records and the speed of light.</p>
     <form class="search" id="f" autocomplete="off">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="host" name="host" placeholder="example.com or 8.8.8.8" data-t-ph="placeholder" aria-label="Hostname or IP address" data-t-aria="host_aria" maxlength="8192" required spellcheck="false" autocapitalize="off" autocorrect="off">
@@ -311,7 +311,7 @@
   <section class="how" aria-label="How each location was found">
     <div class="card"><b><span class="m m-exchange" style="margin:0" data-t="m_exchange">exchange</span></b><span data-t-html="how_exchange">Address belongs to an internet exchange in <a href="https://www.peeringdb.com/">PeeringDB</a>.</span></div>
     <div class="card"><b><span class="m m-router" style="margin:0" data-t="m_router">router name</span></b><span data-t-html="how_router">City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</span></div>
-    <div class="card"><b><span class="m m-measured" style="margin:0" data-t="m_measured">measured</span></b><span data-t-html="how_measured">Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</span></div>
+    <div class="card" id="measuredInfo" hidden><b><span class="m m-measured" style="margin:0" data-t="m_measured">measured</span></b><span data-t-html="how_measured">Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</span></div>
     <div class="card"><b><span class="m m-estimated" style="margin:0" data-t="m_estimated">estimated</span></b><span data-t-html="how_estimated">Answers as fast as an earlier hop, so it sits beside it.</span></div>
     <div class="card"><b><span class="m m-registered" style="margin:0" data-t="m_registered">registered</span></b><span data-t-html="how_registered">Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</span></div>
   </section>
@@ -510,6 +510,11 @@
   function asName(a) {   // "AS15169 Google LLC" -> "Google LLC", "GOOGLE - Google LLC" -> "Google LLC"
     var p = (a || '').replace(/^AS\d+\s*/, '').split(' - '); if (p.length > 1) p.shift(); return p.join(' - ').slice(0, 48).replace(/\.+$/, '') || a;
   }
+  function locationLabel(g) {
+    if (!g.countryCode) return g.label;
+    var flag = Journey.flag(g.countryCode);
+    return g.label === g.countryCode ? flag : flag.split(' ')[0] + ' ' + g.label;
+  }
   function place(g) { var p = g.label.split(', '); return p.length > 1 && p[0] !== p[p.length - 1] ? p[0] + ', ' + p[p.length - 1] : p[0]; }
 
   /* ---------- the route in a few plain sentences ---------- */
@@ -521,6 +526,8 @@
     var to = dstH && dstH.geo && place(dstH.geo);
     if (dstH) out.push(to && to !== from ? T('sum_route', { from: from, to: to, ms: ms(dstH.avg) }) : T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg) }));
     else out.push(T(d.ip === SRC.you ? 'sum_unreached_me' : 'sum_unreached', { from: from, n: L.hop, where: L.geo ? place(L.geo) : L.ip, ms: ms(L.avg), target: d.target }));
+    if (dstH && dstH.loss > 0) out.push(T('dst_missed', { pct: Math.round(dstH.loss) }));
+    else if (dstH && dstH.loss === 0 && d.hops.some(function (h) { return h.loss > 0; })) out.push(T('mid_missed'));
     var P = netPath(d), N = P.filter(function (x) { return x.as; }), X = P.filter(function (x) { return x.ix; });
     if (N.length === 1) out.push(T('sum_nets_1', { a: asName(N[0].as) }));
     else if (N.length === 2) out.push(T('sum_nets_2', { a: asName(N[0].as), b: asName(N[1].as) }));
@@ -623,7 +630,7 @@
   function drawMap(d, keepView) {
     ensureMap(); layer.clearLayers(); markersByHop = {}; routeSegs = []; pins = [];
     var css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim(), accent2 = css.getPropertyValue('--accent2').trim();
-    var nodes = [{ hop: 0, ip: d.source.ip, geo: d.source.geo, src: true }].concat(d.hops), lastHop = d.hops.length ? d.hops[d.hops.length - 1].hop : -1;
+    var nodes = [{ hop: 0, ip: d.source.ip, geo: d.source.geo, src: true }].concat(d.hops);
     var pts = [], groups = {}, prevLon = null, shownLon = {};
     nodes.forEach(function (n) {
       var g = n.geo; if (!g || g.lat == null) return;
@@ -656,10 +663,10 @@
     }
     Object.keys(groups).forEach(function (k) {
       var gr = groups[k], labels = gr.items.map(function (n) { return n.src ? 'S' : n.hop; });
-      var isSrc = gr.items.some(function (n) { return n.src; }), isDst = gr.items.some(function (n) { return n.hop === lastHop; });
+      var isSrc = gr.items.some(function (n) { return n.src; }), isDst = gr.items.some(function (n) { return !n.src && n.ip === d.ip; });
       var cls = 'pin' + (isSrc ? ' src' : isDst ? ' dst' : gr.items.every(function (n) { return weak(n.geo); }) ? ' weak' : '');
       var icon = L.divIcon({ className: '', html: '<div class="' + cls + '">' + esc(labels.join(' · ')) + '</div>', iconSize: [0, 0] });
-      var html = '<b>' + esc(gr.geo.label) + '</b><br>' + gr.items.map(function (n) {
+      var html = '<b>' + esc(locationLabel(gr.geo)) + '</b><br>' + gr.items.map(function (n) {
         return esc(n.src ? t('p_start') : t('p_hop', { n: n.hop })) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '');
       }).join('<br>');
       pins.push({ at: [gr.lat, gr.lon], text: labels.join(' · '), kind: isSrc ? 'src' : isDst ? 'dst' : / weak/.test(cls) ? 'weak' : 'hop' });
@@ -924,15 +931,14 @@
   }
 
   function drawHops(d, C) {
-    var lastH = d.hops[d.hops.length - 1] || {};
     var J = jumps(d), O = {}; if (C && C.old.ip === d.ip) C.old.hops.forEach(function (h) { O[h.hop] = h; });
     var maxAvg = Math.max.apply(null, d.hops.map(function (h) { return h.avg || 0; }).concat([1]));
     var tb = $('tbody'); tb.innerHTML = '';
     [{ hop: 0, ip: d.source.ip, geo: d.source.geo, as: d.source.geo && d.source.geo.as, src: true }].concat(d.hops).forEach(function (n) {
-      var tr = document.createElement('tr'), noReply = !n.ip, isDst = !n.src && n.hop === lastH.hop;
+      var tr = document.createElement('tr'), noReply = !n.ip, isDst = !n.src && n.ip === d.ip;
       var num = '<span class="hopnum' + (n.src ? ' src' : noReply ? ' none' : isDst ? ' dst' : '') + '">' + (n.src ? 'S' : n.hop) + '</span>';
       var addr = noReply ? '<span class="dim">' + esc(t('no_reply')) + '</span>' : '<span class="ip">' + esc(n.ip) + '<button class="cp" type="button" data-copy="' + esc(n.ip) + '" title="' + esc(t('copy_addr')) + '" aria-label="' + esc(t('copy_addr')) + ' ' + esc(n.ip) + '">⧉</button></span>' + (n.name ? '<div class="name">' + esc(n.name) + '</div>' : '');
-      var loc = n.geo ? '<span class="loc">' + esc(n.geo.label) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">' + esc(t('private')) + '</span>' : '<span class="dim">—</span>');
+      var loc = n.geo ? '<span class="loc">' + esc(locationLabel(n.geo)) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">' + esc(t('private')) + '</span>' : '<span class="dim">—</span>');
       if (!n.src && n.geo && n.geo.method) loc += '<div class="why">' + esc(t(weak(n.geo) ? 'weak_geo' : 'strong_geo')) + '</div>';
       var note = why(n); if (note) loc += '<div class="why">' + esc(note) + '</div>';
       if (!n.src && J[n.hop]) loc += '<div class="jump">' + esc(jumpText(J[n.hop])) + '</div>';
@@ -966,7 +972,7 @@
       statusEl.textContent = liveN ? t('live_hops', { n: liveN }) : solving && hardPow ? t('pow_harder') : s < 7 ? t('sending', { t: current }) : s < 11 ? t('locating') : t('almost'); }, 250);
   }
   /* ---------- browser check: a small proof-of-work puzzle instead of a CAPTCHA ---------- */
-  var enc = new TextEncoder(), pending = null;
+  var enc = new TextEncoder();
   function zeroBits(buf) { var b = new Uint8Array(buf), n = 0; for (var i = 0; i < b.length; i++) { if (b[i]) { return n + Math.clz32(b[i]) - 24; } n += 8; } return n; }
   function solve(c) {
     if (!c.bits) return Promise.resolve(c.challenge + ':0');
@@ -982,13 +988,10 @@
     }
     return batch();
   }
-  function prepare() {   // solved in the background so it is usually ready before the visitor presses Trace
-    pending = fetch('api/challenge').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+  function token() {
+    return fetch('api/challenge').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
       .then(function (c) { hardPow = c.bits > (c.base || c.bits); return solve(c); });
-    pending.catch(function () { pending = null; });
-    return pending;
   }
-  function token() { return pending || prepare(); }
   var hardPow = false, solving = false, coolTimer = null;
   function cooldown(msg, secs) {   // a limit was hit: count down, then let the visitor try again
     clearInterval(coolTimer); go.disabled = true;
@@ -1056,7 +1059,7 @@
     current = target; host.value = target; liveN = 0; cmpWith = vs || null;
     go.disabled = true; setStatus(t('sending', { t: target })); progress(true);
     function attempt(pw) {
-      pending = null; solving = false;
+      solving = false;
       return getTrace('api?stream=1' + (selfTrace ? '&me=1' : '&host=' + encodeURIComponent(target)) +
         (privateTrace ? '&private=1' : '') + (vs ? '&fresh=1' : '') + (useFam ? '&fam=' + useFam : '') + '&pow=' + encodeURIComponent(pw), function (part) {
         liveN = part.hops.filter(function (h) { return h.ip; }).length;
@@ -1066,9 +1069,9 @@
     }
     solving = true;
     token().catch(function () { return ''; }).then(attempt)
-      .then(function (x) {   // a puzzle solved earlier may be too easy now: solve a fresh one once
+      .then(function (x) {   // retry once if the required difficulty changed
         if (x.ok || !x.j || x.j.code !== 'pow') return x;
-        solving = true; return prepare().catch(function () { return ''; }).then(attempt);
+        solving = true; return token().catch(function () { return ''; }).then(attempt);
       })
       .then(function (x) {
         if (!x.ok) { var err = new Error(errText(x.j, useFam)); err.retry = x.j && x.j.retry; throw err; }
@@ -1084,7 +1087,7 @@
         if (previous) { render(previous, true); host.value = previous.target; }
         else { results.hidden = true; last = null; }
         setStatus(e && e.message ? e.message : t('e_unreachable'), true); if (e && e.retry) cooldown(e.message, e.retry); })
-      .then(function () { liveN = 0; solving = false; progress(false); if (!coolTimer) go.disabled = false; prepare(); });
+      .then(function () { liveN = 0; solving = false; progress(false); if (!coolTimer) go.disabled = false; });
   }
   function openSaved(rid, vsId) {
     go.disabled = true; setStatus(t('loading_saved')); progress(true);
@@ -1096,7 +1099,7 @@
       show(d, t('saved', { t: d.target, when: localTime(d.time) }));
     }).catch(function (e) {
         setStatus(e && e.message ? e.message : t('e_unreachable'), true); })
-      .then(function () { go.disabled = false; progress(false); prepare(); });
+      .then(function () { go.disabled = false; progress(false); });
   }
   f.addEventListener('submit', function (e) { e.preventDefault(); start(host.value); });
   document.addEventListener('keydown', function (e) {
@@ -1110,6 +1113,7 @@
     if (typeof i.traces === 'number') { showCount(i.traces, Math.max(0, i.traces - 400)); traces = i.traces; }
     if (i.contact) CONTACT = /^[^\s@\/]+@[^\s@\/]+$/.test(i.contact) ? 'mailto:' + i.contact : /^https:\/\//.test(i.contact) ? i.contact : CONTACT;
     $('fam').hidden = !i.ipv6;
+    $('measuredInfo').hidden = !i.ipmap;
     applyLang();
     if (wantMe && SRC.you) start(SRC.you, '');
   }).catch(function () {});
@@ -1117,8 +1121,8 @@
   setFam({ '4': '4', '6': '6' }[P.get('fam')] || '');
   if (P.get('r')) openSaved(P.get('r'), P.get('vs'));
   else if (P.get('host')) start(P.get('host'));
-  else if (P.has('me')) { wantMe = true; prepare(); }
-  else { host.focus(); prepare(); }
+  else if (P.has('me')) wantMe = true;
+  else host.focus();
 })();
 </script>
 </body>
