@@ -23,6 +23,17 @@ for the night. Each hop is a menzil. It is a sibling of
 > production. In particular, check probe traffic and verify inferred locations
 > against known routes.
 
+## Optional looking glass
+
+[Compare sources and query routes](docs/looking-glass.md) in the separate
+Looking glass view. Run Linux ping and MTR on an enabled node, search a
+timestamped routing export, query an allowlisted Junos, IOS-XR, EOS or FRR
+device over SSH, or use a configured Hyperglass HTTP backend. Direct drivers
+are experimental. See the [operator guide](docs/looking-glass.md) for limits,
+diagnostics, testing and the remaining Hyperglass differences.
+The visual map still starts at the local Menzil server. A router in another
+city can have a different path. The extra view loads only when configured.
+
 ## How it places hops
 
 Most traceroute maps put each router where its IP address is *registered*.
@@ -164,8 +175,8 @@ between measurements.
 
 ## Security
 
-Menzil sends packets to whatever host a visitor names, so it is built so it
-can't be turned into an attack or scanning tool:
+Menzil limits public measurements as follows. The optional looking glass
+shares the native query limits. Hyperglass enforces its own policy.
 
 - **Tiny, fixed probes.** Each trace is `mtr` with 3 ICMP probes per hop
   and at most 30 hops: about 90 small packets, sent one second apart.
@@ -178,9 +189,9 @@ can't be turned into an attack or scanning tool:
   stops there.
 - **Per-visitor limits.** 6 traces a minute and 30 an hour per visitor
   network, and 300 an hour for the whole server. No more than 3 traces run
-  at once, and only one at a time per visitor network, so opening ten tabs
-  doesn't take every slot. Refused requests don't count against anyone, and
-  the page shows how long to wait before trying again.
+  at once by default. The map and node share one slot per visitor network.
+  Direct router queries can run concurrently on separate devices, with one
+  command per SSH alias at a time. A busy server can return a retry interval.
 - **Browser check instead of a CAPTCHA.** Before a fresh trace, the page
   solves a proof-of-work puzzle when the visitor requests a trace. Each puzzle is signed for the
   visitor's network, expires in 10 minutes, and buys one trace. The puzzle
@@ -206,8 +217,8 @@ The nginx example adds one more request limit in front of all of this.
 
 ## What it does not do
 
-- Trace from more than one place. The trace starts at the server Menzil
-  runs on.
+- Infer a remote router path from a local trace. Each source needs its own
+  measurement node or configured router backend.
 - TCP or UDP probes. `mtr` sends ICMP.
 - Guarantee locations. They are the best available evidence, and the page
   shows what that evidence is.
@@ -218,7 +229,7 @@ On Debian or Ubuntu:
 
     apt install mtr-tiny python3
     mkdir -p /opt/menzil /var/www/menzil
-    cp menzil.py geo.py mmdb.py cities.py cables.py /opt/menzil/
+    cp menzil.py probes.py looking_glass.py routers.py geo.py mmdb.py cities.py cables.py /opt/menzil/
     cp -r web/. /var/www/menzil/
     cp menzil.service /etc/systemd/system/     # set MENZIL_CONTACT
     systemctl enable --now menzil
@@ -241,6 +252,7 @@ Environment variables, set in the systemd unit:
 
     MENZIL_ADDR         address to listen on (default 127.0.0.1)
     MENZIL_PORT         port (default 8090)
+    MENZIL_ROUTE_TTL    RIPEstat route metadata cache in seconds (default 300)
     MENZIL_IPMAP        1 to allow external hop geolocation (default 0)
     MENZIL_CYCLES       probes per hop (default 3)
     MENZIL_MAX_TRACES   traces running at once, server-wide (default 3)
@@ -272,6 +284,8 @@ Environment variables, set in the systemd unit:
                         trace is a few kilobytes.
 
 ## API
+
+The optional node endpoint and location catalog are documented in [Looking glass](docs/looking-glass.md).
 
     GET /mtr/api/challenge                        a puzzle: {"challenge", "bits", "base"}
     GET /mtr/api?host=example.com&pow=CHALLENGE:N  trace a host; add &fam=4 or &fam=6

@@ -14,10 +14,11 @@ two cables meeting at nearby landing stations are tried (Miami to Fortaleza
 to Buenos Aires, say). Every crossing in a trace gets its own guess.
 It is a guess: traceroute never sees the cable.
 """
-import heapq, json, math, os, re, threading, time, urllib.request
+import heapq, json, os, re, threading, time, urllib.request
+
+from geo import km, KM_PER_MS_RTT as KM_PER_MS
 
 API = "https://www.submarinecablemap.com/api/v3/"
-KM_PER_MS = 100          # round trip
 LAND_DETOUR = 1.25       # roads and fiber on land are longer than the straight line
 MAX_LAND_KM = 2500       # landing station at most this far from a hop
 MIN_KM = 300             # shorter jumps are not worth guessing about
@@ -37,12 +38,6 @@ for _group, _codes in (
 STOP = {"the", "telecom", "telecommunications", "communications", "communication", "network", "networks", "global",
         "international", "limited", "ltd", "inc", "corp", "corporation", "group", "company", "holdings", "services",
         "data", "systems", "cable", "cables", "telecomunicacoes", "telecomunicaciones", "comunicaciones"}
-
-
-def km(a, b):
-    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
-    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
-    return 6371 * 2 * math.asin(math.sqrt(min(1, h)))
 
 
 def words(s):

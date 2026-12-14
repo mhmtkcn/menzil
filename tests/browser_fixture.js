@@ -7,8 +7,20 @@
   const assert = (ok, why) => { if (!ok) throw new Error(why); };
   const geo = cc => ({ lat: cc === 'BR' ? -23 : 25, lon: cc === 'BR' ? -46 : -80,
     label: cc, countryCode: cc, method: 'measured' });
-  window.fetch = async url => {
-    if (url === 'api/info') return Response.json({ you: '192.0.2.4', ipv6: true });
+  let sent;
+  const locations = [
+    { label: 'West', driver: 'hg1', id: 'west', base: '/routers/', vrf: 'global', queries: ['bgp_route'] },
+    { label: 'East', driver: 'menzil', base: './', vrf: 'global', queries: ['bgp_route'] }
+  ];
+  window.fetch = async (url, options) => {
+    if (url === '/routers/api/query/') {
+      sent = JSON.parse(options.body);
+      return Response.json({ output: '<b>example</b>', cached: true });
+    }
+    if (url === './api/challenge') return Response.json({ bits: 0, challenge: 'fixture' });
+    if (url.startsWith('./api/lg?')) return Response.json({ collected: 1700000000,
+      routes: [{ prefix: '192.0.2.0/24', as_path: [64500], communities: ['64500:7'] }] });
+    if (url === 'api/info') return Response.json({ you: '192.0.2.4', ipv6: true, locations });
     if (url === 'api/challenge') { challenges++; return Response.json({ bits: 0, challenge: 'fixture' }); }
     if (url.startsWith('api/r/')) return Response.json(saved.get(url.slice(6)));
     const q = new URL(url, location.href).searchParams;
@@ -69,6 +81,18 @@
       document.querySelector('.traceme').click(); await wait(150);
       assert(node('machine').hidden && !location.search, 'privacy');
       assert(!localStorage.getItem('menzil-history:/').includes('192.0.2.4'), 'local history');
+      node('lg-mode').click();
+      node('lg-target').value = '192.0.2.0/24';
+      node('lg-add').click();
+      node('lg').querySelector('.go').click();
+      await wait(150);
+      assert(sent.query_location === 'west' && sent.query_vrf === 'global', 'router source');
+      assert(sent.query_type === 'bgp_route' && sent.query_target === '192.0.2.0/24', 'route request');
+      assert(node('lg-results').innerText.includes('64500:7'), 'native route');
+      assert(node('lg-results').innerText.includes('<b>example</b>'), 'plain router output');
+      assert(document.documentElement.scrollWidth <= innerWidth + 1, 'comparison overflow');
+      node('map-mode').click();
+      assert(node('lg').hidden, 'map mode');
       document.title = 'PASS';
     } catch (e) { document.title = 'FAIL ' + e.message; }
   });
