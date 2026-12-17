@@ -9,7 +9,8 @@ import menzil as m
 class TraceModes(unittest.TestCase):
     def setUp(self):
         self.h = object.__new__(m.Handler)
-        self.h.headers = {"X-Real-IP": "8.8.8.8"}
+        self.h.headers = {}
+        self.h.client_address = ("8.8.8.8", 12345)
         self.h.send_json = Mock()
         self.h.fail = Mock()
         self.h.open_stream = Mock()
