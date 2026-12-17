@@ -93,7 +93,8 @@ class Routing(unittest.TestCase):
 class API(unittest.TestCase):
     def setUp(self):
         self.h = object.__new__(menzil.Handler)
-        self.h.headers = {"X-Real-IP": "192.0.2.14"}
+        self.h.headers = {}
+        self.h.client_address = ("192.0.2.14", 12345)
         self.h.send_json = Mock()
         self.h.fail = Mock()
         mocks = patch.multiple(menzil, routers=__import__("routers"), NODE=True, RIB="example", looking_glass=lg,

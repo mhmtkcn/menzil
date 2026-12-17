@@ -1,4 +1,6 @@
 # Serve Menzil at https://example.com/mtr/
+# Start Menzil with MENZIL_TRUSTED_PROXIES=127.0.0.1/32,::1/128 so only
+# the local proxy may supply X-Real-IP. Keep the API bound to loopback.
 #
 # In the http block (for example /etc/nginx/conf.d/menzil.conf):
 limit_req_zone $binary_remote_addr zone=menzil:1m rate=20r/m;

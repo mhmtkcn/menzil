@@ -357,3 +357,7 @@ every push.
 ## License
 
 BSD 3-Clause. See LICENSE. Security reports: see SECURITY.md.
+
+### HTTP proxy trust
+
+Forwarded client addresses are ignored unless the immediate peer belongs to an explicitly trusted CIDR. For the supplied local nginx configuration, set MENZIL_TRUSTED_PROXIES=127.0.0.1/32,::1/128; nginx must overwrite X-Real-IP. Direct deployments should leave this empty. MENZIL_HTTP_CONNECTIONS bounds concurrent HTTP connections (default 48); idle socket reads time out after 15 seconds.
