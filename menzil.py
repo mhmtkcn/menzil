@@ -15,6 +15,46 @@ It listens on 127.0.0.1 by default; put nginx (or another proxy) in front.
 import base64, gzip, hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+# Trust forwarding headers only when the immediate peer is explicitly allowed.
+TRUSTED_PROXIES = tuple(ipaddress.ip_network(n.strip(), strict=True) for n in
+                        os.environ.get("MENZIL_TRUSTED_PROXIES", "").split(",") if n.strip())
+HTTP_CONNECTIONS = int(os.environ.get("MENZIL_HTTP_CONNECTIONS", "48"))
+if HTTP_CONNECTIONS < 1:
+    raise ValueError("MENZIL_HTTP_CONNECTIONS must be positive")
+
+def visitor_address(peer, forwarded, trusted=None):
+    trusted = TRUSTED_PROXIES if trusted is None else trusted
+    address = ipaddress.ip_address(peer)
+    if forwarded and any(address in network for network in trusted):
+        try:
+            if "%" not in forwarded:
+                return str(ipaddress.ip_address(forwarded.strip()))
+        except ValueError:
+            pass
+    return str(address)
+
+class BoundedHTTPServer(ThreadingHTTPServer):
+    def __init__(self, *args, **kwargs):
+        self.connections = threading.BoundedSemaphore(HTTP_CONNECTIONS)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.connections.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            request.settimeout(15)
+            super().process_request(request, client_address)
+        except BaseException:
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
 from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -820,7 +860,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         path = u.path.rstrip("/")
-        visitor = self.headers.get("X-Real-IP") or self.client_address[0]
+        visitor = visitor_address(self.client_address[0], self.headers.get("X-Real-IP"))
         if path.endswith("/api/info"):
             ip, g = source_geo()
             asn = (g.get("as") or "").split(" ")[0] if g else None
@@ -939,4 +979,4 @@ if __name__ == "__main__":
         threading.Thread(target=keep_cables_fresh, daemon=True).start()
     if SAVE and KEEP_DAYS > 0:
         threading.Thread(target=prune_results, daemon=True).start()
-    ThreadingHTTPServer(LISTEN, Handler).serve_forever()
+    BoundedHTTPServer(LISTEN, Handler).serve_forever()
