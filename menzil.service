@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 ExecStart=/usr/bin/python3 -I /opt/menzil/menzil.py
+Environment=MENZIL_TRUSTED_PROXIES=127.0.0.1/32,::1/128
 # Environment=MENZIL_PORT=8090 MENZIL_RATE=6 MENZIL_MAX_TRACES=3
 # Environment=MENZIL_CONTACT=noc@example.com
 # Subsea cable guesses (TeleGeography data, non-commercial use only):
