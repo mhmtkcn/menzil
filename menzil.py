@@ -171,29 +171,33 @@ class Limiter:
     def __init__(self, limit, window):
         self.limit, self.window, self.seen, self.lock = limit, window, {}, threading.Lock()
 
-    def peek(self, key):
-        now = time.time()
-        with self.lock:
-            q = [t for t in self.seen.get(key, []) if now - t < self.window]
+    def _active(self, key, now):
+        # Called under self.lock. Empty buckets are not retained.
+        q = [t for t in self.seen.get(key, []) if now - t < self.window]
+        if q:
             self.seen[key] = q
-            return len(q) < self.limit
+        else:
+            self.seen.pop(key, None)
+        return q
+
+    def peek(self, key):
+        return self.count(key) < self.limit
 
     def count(self, key):
-        now = time.time()
         with self.lock:
-            return sum(1 for t in self.seen.get(key, []) if now - t < self.window)
+            return len(self._active(key, time.time()))
 
     def wait(self, key):
         """Seconds until `key` is under its limit again (0 if it is now)."""
         now = time.time()
         with self.lock:
-            q = sorted(t for t in self.seen.get(key, []) if now - t < self.window)
+            q = sorted(self._active(key, now))
         return 0 if len(q) < self.limit else max(1, math.ceil(q[-self.limit] + self.window - now))
 
     def add(self, key):
         now = time.time()
         with self.lock:
-            self.seen.setdefault(key, []).append(now)
+            self.seen[key] = self._active(key, now) + [now]
             if len(self.seen) > 20000:
                 for k in [k for k, v in self.seen.items() if not v or now - v[-1] > self.window]:
                     self.seen.pop(k, None)

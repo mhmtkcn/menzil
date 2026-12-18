@@ -352,3 +352,12 @@ class RetryTimes(unittest.TestCase):
         lim.add("k"); lim.add("k")
         self.assertTrue(55 <= lim.wait("k") <= 60)
         self.assertEqual(lim.count("k"), 2)
+
+    def test_empty_and_expired_buckets_are_not_retained(self):
+        lim = menzil.Limiter(2, 60)
+        for i in range(100):
+            self.assertTrue(lim.peek(str(i)))
+        self.assertEqual(lim.seen, {})
+        lim.seen["expired"] = [menzil.time.time() - 61]
+        self.assertEqual(lim.count("expired"), 0)
+        self.assertNotIn("expired", lim.seen)
