@@ -1,0 +1,10 @@
+# Menzil
+
+> An open-source visual traceroute and network path map by Mehmet Akcin.
+
+Menzil runs MTR from a server and displays network hops on a map. It uses router naming, internet exchange records, IP geolocation and physical latency constraints to estimate locations. Location estimates are not authoritative measurements of router position. The public browser app may require a short browser check for interactive traces.
+
+- [Live application](https://miami.akcin.net/mtr/)
+- [Project overview](https://mehmet.akcin.net/tools/menzil/)
+- [Source, documentation and BSD 3-Clause license](https://github.com/mhmtkcn/menzil)
+- [Creator: Mehmet Akcin](https://mehmet.akcin.net/)
