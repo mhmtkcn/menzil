@@ -900,7 +900,10 @@ class Handler(BaseHTTPRequestHandler):
             is_public(visitor) and ipaddress.ip_address(visitor) == ipaddress.ip_address(ip))
         hit = None if private or q.get("fresh") == ["1"] else cached(ip)
         if hit:                                          # no new packets: same answer for everyone for a few minutes
-            return self.send_json(200, dict(hit[1], target=target, cached=True, age=int(time.time() - hit[0])))
+            answer = dict(hit[1], target=target, cached=True, age=int(time.time() - hit[0]))
+            if (hit[1].get("target") or "").lower() != target.lower():
+                answer.pop("id", None)                   # that saved trace shows the name someone else typed
+            return self.send_json(200, answer)
         return self.guarded(q, client, network_of(ip),
                             lambda: self.run_trace(q, target, ip, flag, private))
 

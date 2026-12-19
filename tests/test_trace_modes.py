@@ -64,6 +64,19 @@ class TraceModes(unittest.TestCase):
         m.store.assert_called_once()
         self.assertEqual(self.h.send_json.call_args.args[1]["id"], "abc")
 
+    def test_cached_link_is_only_shared_for_the_same_target(self):
+        saved = {"id": "old", "target": "name.example"}
+        m.cached.return_value = (m.time.time(), saved)
+        with patch.object(m, "resolve", return_value=("9.9.9.9", "-4")):
+            self.request("host=Name.example")
+            self.assertEqual(self.h.send_json.call_args.args[1]["id"], "old")
+            for other in ("9.9.9.9", "other.example"):
+                self.request("host=" + other)
+                result = self.h.send_json.call_args.args[1]
+                self.assertNotIn("id", result)
+                self.assertNotIn("name.example", str(result))
+        self.assertEqual(saved["id"], "old")             # the cached copy is untouched
+
     def test_limits_still_apply(self):
         m.check_limits.return_value = ("limit_you", "Wait", 5)
         self.request("host=9.9.9.9&fresh=1")
