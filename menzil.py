@@ -16,7 +16,7 @@ It listens on 127.0.0.1 by default; put nginx (or another proxy) in front.
 import shutil
 from collections import Counter
 import base64, gzip, hashlib, hmac, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 # Trust forwarding headers only when the immediate peer is explicitly allowed.
@@ -162,6 +162,14 @@ ipmap_cache, ipmap_lock = {}, threading.Lock()
 route_cache, route_lock = {}, threading.Lock()   # destination prefix and RPKI status from RIPEstat
 ix_nets = {4: (), 6: ()}   # immutable snapshots, replaced on a successful refresh
 pool = ThreadPoolExecutor(16)     # RIPE IPmap and RIPEstat lookups
+# Never let stalled libc DNS lookups occupy every HTTP connection, or queue
+# unbounded work after requests have timed out. Slots belong to futures until
+# those futures actually finish, not to the waiting HTTP handler.
+DNS_WORKERS = max(1, min(4, HTTP_CONNECTIONS // 2))
+DNS_TIMEOUT = 3.0
+dns_slots = threading.BoundedSemaphore(DNS_WORKERS)
+dns_pool = ThreadPoolExecutor(DNS_WORKERS)
+dns_lock = threading.Lock()
 
 
 # ---------------------------------------------------------------- input and limits
@@ -205,6 +213,8 @@ class Limiter:
 
 per_minute, per_hour = Limiter(RATE, 60), Limiter(RATE_HOUR, 3600)
 per_target, overall = Limiter(TARGET_RATE, 3600), Limiter(GLOBAL_RATE, 3600)
+dns_client = Limiter(20, 60)
+dns_total = Limiter(120, 60)
 recent = Limiter(10 ** 9, 600)           # only counted: makes the browser check harder for busy networks
 running, running_lock = set(), threading.Lock()
 cache, cache_lock = {}, threading.Lock()
@@ -423,16 +433,36 @@ def pow_ok(token, client_net):
 class InputError(ValueError):
     """A bad target. `code` lets the page show the message in the visitor's language."""
 
-    def __init__(self, code, message):
+    def __init__(self, code, message, status=400):
         super().__init__(message)
-        self.code = code
+        self.code, self.status = code, status
 
 
 def eligible_target(ip):
     return ip.is_global and not ip.is_multicast and not ip.is_reserved and "%" not in str(ip)
 
 
-def resolve(target, family=None):
+def dns_lookup(target, client):
+    if not dns_slots.acquire(blocking=False):
+        raise InputError("dns_busy", "DNS lookups are busy. Try again shortly.", 503)
+    try:
+        with dns_lock:
+            if not dns_client.peek(client) or not dns_total.peek("all"):
+                raise InputError("dns_limit", "Too many DNS lookups. Please wait.", 429)
+            dns_client.add(client)
+            dns_total.add("all")
+        future = dns_pool.submit(socket.getaddrinfo, target, None, type=socket.SOCK_DGRAM)
+    except BaseException:
+        dns_slots.release()
+        raise
+    future.add_done_callback(lambda _: dns_slots.release())
+    try:
+        return future.result(timeout=DNS_TIMEOUT)
+    except FutureTimeout:
+        raise InputError("dns_timeout", "DNS lookup timed out. Try again.", 503)
+
+
+def resolve(target, family=None, client=None):
     """Return (ip, mtr family flag) for a public target, or raise InputError.
 
     family: None for automatic (IPv4 first), or 4 or 6 to insist on one."""
@@ -447,7 +477,7 @@ def resolve(target, family=None):
         if not HOSTNAME_RE.match(target):
             raise InputError("bad_host", "Enter a valid hostname or IP address.")
         try:
-            infos = socket.getaddrinfo(target, None, type=socket.SOCK_DGRAM)
+            infos = dns_lookup(target, client if client is not None else 'local')
         except socket.gaierror:
             raise InputError("no_resolve", "That hostname does not resolve.")
         addrs = sorted(dict.fromkeys(ipaddress.ip_address(i[4][0]) for i in infos), key=lambda a: a.version)  # resolver order, IPv4 first
@@ -892,9 +922,9 @@ class Handler(BaseHTTPRequestHandler):
         target = visitor if self_trace else (q.get("host") or [""])[0].strip()
         fam = {"4": 4, "6": 6}.get((q.get("fam") or [""])[0])
         try:
-            ip, flag = resolve(target, fam)
+            ip, flag = resolve(target, fam, client)
         except InputError as e:
-            return self.fail(400, e.code, str(e))
+            return self.fail(e.status, e.code, str(e))
         # Decide before cache lookup, even for aliases or manually entered addresses.
         private = "1" in q.get("private", []) or self_trace or (
             is_public(visitor) and ipaddress.ip_address(visitor) == ipaddress.ip_address(ip))
@@ -943,8 +973,10 @@ class Handler(BaseHTTPRequestHandler):
             active = kind in ("ping", "traceroute")
             try:
                 if active:
-                    target, _ = resolve(target, int(fam) if fam else None)
+                    target, _ = resolve(target, int(fam) if fam else None, client)
                 cmd = routers.command(row, kind, target, fam)
+            except InputError as e:
+                return self.fail(e.status, e.code, str(e))
             except ValueError:
                 return self.fail(400, "bad_target", "Check the query target and family.")
 
@@ -979,9 +1011,9 @@ class Handler(BaseHTTPRequestHandler):
         if not NODE or kind not in ("ping", "traceroute", "mtr"):
             return self.fail(400, "unsupported", "This query is not enabled here.")
         try:
-            ip, flag = resolve(target, {"4": 4, "6": 6}.get(q.get("fam", [""])[0]))
+            ip, flag = resolve(target, {"4": 4, "6": 6}.get(q.get("fam", [""])[0]), client)
         except InputError as e:
-            return self.fail(400, e.code, str(e))
+            return self.fail(e.status, e.code, str(e))
 
         def measure():
             try:
