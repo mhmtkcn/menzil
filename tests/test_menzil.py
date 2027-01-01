@@ -111,7 +111,7 @@ class Placement(unittest.TestCase):
         out = menzil.place_hops(hops, MIAMI, reg, {})
         self.assertEqual(out[1]["geo"]["method"], "estimated")
         self.assertTrue(out[1]["geo"]["label"].startswith("Miami"))
-        self.assertIn("timing matches hop 1", out[1]["note"])
+        self.assertIn("shown beside hop 1", out[1]["note"])
 
     def test_private_hops_untouched(self):
         h = dict(hop(1, "10.0.0.1"), public=False)

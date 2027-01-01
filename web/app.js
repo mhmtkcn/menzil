@@ -209,7 +209,7 @@
     var src = d.source.geo, dstH = d.hops.filter(function (h) { return h.ip === d.ip; })[0], out = [];
     var from = src ? place(src) : location.host;
     var to = dstH && dstH.geo && place(dstH.geo);
-    if (dstH) out.push(to && to !== from ? T('sum_route', { from: from, to: to, ms: ms(dstH.avg) }) : T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg) }));
+    if (dstH) out.push(to && to !== from ? T('sum_route', { from: from, to: to, target: d.target, ms: ms(dstH.avg) }) : T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg) }));
     else out.push(T(d.ip === SRC.you ? 'sum_unreached_me' : 'sum_unreached', { from: from, n: L.hop, where: L.geo ? place(L.geo) : L.ip, ms: ms(L.avg), target: d.target }));
     if (dstH && dstH.loss > 0) out.push(T('dst_missed', { pct: Math.round(dstH.loss) }));
     else if (dstH && dstH.loss === 0 && d.hops.some(function (h) { return h.loss > 0; })) out.push(T('mid_missed'));
@@ -321,7 +321,8 @@
   /* ---------- map ---------- */
   function ensureMap() {
     if (map) return;
-    map = L.map('map', { worldCopyJump: true, zoomControl: true, attributionControl: true }).setView([15, -60], 2);
+    map = L.map('map', { worldCopyJump: true, zoomControl: true, attributionControl: true, zoomSnap: 0.25 }).setView([15, -60], 2);
+    map.on('zoomend', function () { if (pinGroups) drawPins(); });   // pins that overlapped may now have room, or the reverse
     setTiles(); layer = L.layerGroup().addTo(map);
   }
   function arc(a, b) {   // gentle curve between two points, so overlapping legs stay readable
@@ -330,18 +331,84 @@
     for (var s = 0; s <= 1.0001; s += 0.05) pts.push([(1 - s) * (1 - s) * a[0] + 2 * (1 - s) * s * cy + s * s * b[0], (1 - s) * (1 - s) * a[1] + 2 * (1 - s) * s * cx + s * s * b[1]]);
     return pts;
   }
+  function fitRoute(bounds) {   // as close as the pins and the legend allow, and never so far out that the world repeats
+    var size = map.getSize(), side = Math.min(70, size.x * .12), foot = size.x < 600 ? 95 : 65;   // the legend wraps on phones
+    map.setMinZoom(0);
+    var fit = map.getBoundsZoom(bounds, false, L.point(side * 2, 45 + foot));
+    map.setMinZoom(Math.min(fit, Math.ceil(Math.log2(size.x / 256) * 4) / 4));
+    map.fitBounds(bounds, { paddingTopLeft: [side, 45], paddingBottomRight: [side, foot], maxZoom: 6 });
+  }
+
+  /* ---------- pins: places too close to tell apart at this zoom share one pin ---------- */
+  var pinGroups = null, openHop = null;
+  function hopOf(n) { return n.src ? 0 : n.hop; }
+  function pinLabel(items) {   // S · 1, 3 · 4, 9–12: a dash only for hops in an unbroken row
+    var out = [], i = 0;
+    while (i < items.length) {
+      var j = i; while (!items[i].src && j + 1 < items.length && items[j + 1].hop === items[j].hop + 1) j++;
+      if (j - i > 1) out.push(items[i].hop + '–' + items[j].hop);
+      else for (var k = i; k <= j; k++) out.push(items[k].src ? 'S' : items[k].hop);
+      i = j + 1;
+    }
+    return out.join(' · ');
+  }
+  function clusterPins() {
+    var C = pinGroups.list.map(function (g) { return { places: [g], items: g.items, at: [g.lat, g.lon] }; });
+    function measure(c) { c.text = pinLabel(c.items); c.p = map.latLngToLayerPoint(c.at); c.w = Math.max(28, c.text.length * 7 + 20); }
+    function ends(c) { return c.items.some(function (n) { return n.src; }) ? 2 : c.items.some(function (n) { return n.ip === pinGroups.target; }) ? 1 : 0; }
+    C.forEach(measure);
+    for (var i = 0; i < C.length; i++) for (var j = i + 1; j < C.length; j++) {
+      var a = C[i], b = C[j];
+      if (Math.abs(a.p.x - b.p.x) > (a.w + b.w) * .42 || Math.abs(a.p.y - b.p.y) > 24) continue;
+      var keep = ends(b) > ends(a) ? b : a;
+      C[i] = { places: a.places.concat(b.places), at: keep.at,
+        items: a.items.concat(b.items).sort(function (x, y) { return hopOf(x) - hopOf(y); }) };
+      measure(C[i]); C.splice(j, 1); i = -1; break;
+    }
+    return C.sort(function (a, b) { return ends(a) - ends(b); });
+  }
+  function drawPins() {
+    var reopen = openHop; openHop = null;
+    Object.keys(markersByHop).forEach(function (h) { layer.removeLayer(markersByHop[h]); });
+    markersByHop = {}; pins = [];
+    clusterPins().forEach(function (c) {
+      var isSrc = c.items.some(function (n) { return n.src; }), isDst = c.items.some(function (n) { return n.ip === pinGroups.target; });
+      var kind = isSrc && isDst ? 'both' : isSrc ? 'src' : isDst ? 'dst' : c.items.every(function (n) { return weak(n.geo); }) ? 'weak' : 'hop';
+      var icon = L.divIcon({ className: '', html: '<div class="pin' + (kind === 'hop' ? '' : ' ' + kind) + '">' + esc(c.text) + '</div>', iconSize: [0, 0] });
+      var html = c.places.map(function (g) {
+        return '<b>' + esc(locationLabel(g.items[0].geo)) + '</b><br>' + g.items.map(function (n) {
+          return esc(n.src ? t('p_start') : t('p_hop', { n: n.hop })) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '');
+        }).join('<br>');
+      }).join('<hr>');
+      pins.push({ at: c.at, text: c.text, kind: kind });
+      var name = c.places.map(function (g) {
+        return g.items.map(function (n) { return n.src ? t('p_start') : t('p_hop', { n: n.hop }); }).join(', ') + ' · ' + locationLabel(g.items[0].geo).replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim();
+      }).join('; ');
+      var m = L.marker(c.at, { icon: icon, riseOnHover: true, title: name, zIndexOffset: isSrc || isDst ? 1000 : 0 }).bindPopup(html, { maxWidth: 360, maxHeight: 260 }).addTo(layer);
+      m.on('popupopen', function () { openHop = hopOf(c.items[0]); }).on('popupclose', function () { openHop = null; });
+      var el = m.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', name); }
+      c.items.forEach(function (n) { markersByHop[hopOf(n)] = m; });
+    });
+    if (reopen != null && markersByHop[reopen]) markersByHop[reopen].openPopup();
+  }
+  function flashPin(hop) {
+    var el = markersByHop[hop] && markersByHop[hop].getElement(), pin = el && el.querySelector('.pin');
+    if (pin) { pin.classList.remove('flash'); void pin.offsetWidth; pin.classList.add('flash'); }
+  }
   function drawMap(d, keepView) {
-    ensureMap(); layer.clearLayers(); markersByHop = {}; routeSegs = []; pins = [];
+    ensureMap(); pinGroups = null; openHop = null; layer.clearLayers(); routeSegs = [];
+    var live = d.type === 'start';
     var css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim(), accent2 = css.getPropertyValue('--accent2').trim();
     var nodes = [{ hop: 0, ip: d.source.ip, geo: d.source.geo, src: true }].concat(d.hops);
-    var pts = [], groups = {}, prevLon = null, shownLon = {};
+    var pts = [], gaps = {}, groups = {}, prevLon = null, shownLon = {};
     nodes.forEach(function (n) {
       var g = n.geo; if (!g || g.lat == null) return;
       var lon = g.lon;   // unwrap longitude so a leg like Los Angeles -> Tokyo crosses the Pacific, not the Atlantic
       if (prevLon != null) { while (lon - prevLon > 180) lon -= 360; while (lon - prevLon < -180) lon += 360; }
       prevLon = lon; shownLon[n.src ? 0 : n.hop] = lon;
       var key = g.lat.toFixed(2) + ',' + lon.toFixed(2);
-      (groups[key] = groups[key] || { lat: g.lat, lon: lon, geo: g, items: [] }).items.push(n);
+      (groups[key] = groups[key] || { lat: g.lat, lon: lon, items: [] }).items.push(n);
+      if (live && weak(g)) { gaps[pts.length] = true; return; }   // names are still arriving: a guess gets a pin, but no line to it or past it yet
       var p = pts[pts.length - 1]; if (!p || p[0] !== g.lat || p[1] !== lon) pts.push([g.lat, lon]);
     });
     var anyCable = false;
@@ -359,33 +426,22 @@
     $('legend-cable').hidden = !anyCable;
     // One multi-line layer per stroke, independent of the number of hops.
     if (pts.length > 1) {
-      var segments = pts.slice(1).map(function (pt, i) { return arc(pts[i], pt); });
+      var segments = pts.slice(1).map(function (pt, i) { return gaps[i + 1] ? null : arc(pts[i], pt); }).filter(Boolean);
       segments.forEach(function (seg) { routeSegs.push({ pts: seg }); });
       L.polyline(segments, { color: accent2, weight: 7, opacity: .18 }).addTo(layer);
       L.polyline(segments, { color: accent, weight: 3, opacity: .95, className: 'route' }).addTo(layer);
     }
-    Object.keys(groups).forEach(function (k) {
-      var gr = groups[k], labels = gr.items.map(function (n) { return n.src ? 'S' : n.hop; });
-      var isSrc = gr.items.some(function (n) { return n.src; }), isDst = gr.items.some(function (n) { return !n.src && n.ip === d.ip; });
-      var cls = 'pin' + (isSrc ? ' src' : isDst ? ' dst' : gr.items.every(function (n) { return weak(n.geo); }) ? ' weak' : '');
-      var icon = L.divIcon({ className: '', html: '<div class="' + cls + '">' + esc(labels.join(' · ')) + '</div>', iconSize: [0, 0] });
-      var html = '<b>' + esc(locationLabel(gr.geo)) + '</b><br>' + gr.items.map(function (n) {
-        return esc(n.src ? t('p_start') : t('p_hop', { n: n.hop })) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '');
-      }).join('<br>');
-      pins.push({ at: [gr.lat, gr.lon], text: labels.join(' · '), kind: isSrc ? 'src' : isDst ? 'dst' : / weak/.test(cls) ? 'weak' : 'hop' });
-      var name = gr.items.map(function (n) { return n.src ? t('p_start') : t('p_hop', { n: n.hop }); }).join(', ') + ' · ' + locationLabel(gr.geo).replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim();
-      var m = L.marker([gr.lat, gr.lon], { icon: icon, riseOnHover: true, title: name }).bindPopup(html, { maxWidth: 360 }).addTo(layer);
-      var el = m.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', name); }
-      gr.items.forEach(function (n) { markersByHop[n.src ? 0 : n.hop] = m; });
-    });
-    if (keepView === 'grow') keepView = pts.length === drawMap.n && !drawMap.timer;
-    drawMap.n = pts.length;
+    pinGroups = { target: d.ip, list: Object.keys(groups).map(function (k) { return groups[k]; }) };
+    drawPins();
+    var path = JSON.stringify(pts);
+    if (keepView === 'grow') keepView = path === drawMap.path && !drawMap.timer;
+    drawMap.path = path;
     if (!keepView) {
       clearTimeout(drawMap.timer);
       drawMap.timer = setTimeout(function () {
         drawMap.timer = null;
         map.invalidateSize();
-        if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 6 });
+        if (pts.length > 1) fitRoute(L.latLngBounds(pts));
         else if (pts.length) map.setView(pts[0], 5);
       }, 30);
     }
@@ -417,10 +473,11 @@
       x.setLineDash([]);
       x.globalAlpha = 1; x.font = '700 12px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
       pins.forEach(function (p) {
-        var q = map.latLngToContainerPoint(p.at), w = Math.max(28, x.measureText(p.text).width + 18);
+        var both, q = map.latLngToContainerPoint(p.at), w = Math.max(28, x.measureText(p.text).width + 18);
         if (q.x < -w || q.y < -20 || q.x > W + w || q.y > H + 20) return;
         rrect(x, q.x - w / 2, q.y - 14, w, 28, 14);
-        x.fillStyle = p.kind === 'src' ? v('--ok-fill') : p.kind === 'dst' ? v('--warn') : p.kind === 'weak' ? v('--panel') : v('--accent'); x.fill();
+        if (p.kind === 'both') { both = x.createLinearGradient(q.x - w / 2, 0, q.x + w / 2, 0); both.addColorStop(.5, v('--ok-fill')); both.addColorStop(.5, v('--warn')); }
+        x.fillStyle = both || (p.kind === 'src' ? v('--ok-fill') : p.kind === 'dst' ? v('--warn') : p.kind === 'weak' ? v('--panel') : v('--accent')); x.fill();
         x.setLineDash(p.kind === 'weak' ? [4, 3] : []); x.strokeStyle = p.kind === 'weak' ? v('--accent') : '#fff'; x.lineWidth = 2; x.stroke(); x.setLineDash([]);
         x.fillStyle = p.kind === 'weak' ? v('--accent') : v('--on-fill'); x.fillText(p.text, q.x, q.y + .5);
       });
@@ -548,6 +605,7 @@
   });
 
   /* ---------- summary + table ---------- */
+  function pageTitle(d) { return d.target + ' · ' + t(d.hops.length === 1 ? 'n_hops_one' : 'n_hops', { n: d.hops.length }) + ' · Menzil'; }
   function render(d, again) {
     d.hops.forEach(function (h) { if (!h.ip) { h.avg = h.best = h.worst = null; } });
     last = d; results.hidden = false;
@@ -557,7 +615,7 @@
     if (live) return;
 
     var C = comparison(d, cmpWith);
-    document.title = d.target + ' · ' + t(d.hops.length === 1 ? 'n_hops_one' : 'n_hops', { n: d.hops.length }) + ' · Menzil';
+    document.title = pageTitle(d);
     drawSummary(d, pts);
     drawBorders(d);
     drawTimeline(d, C);
@@ -656,12 +714,18 @@
       if (!d.private && !n.src && n.ip && n.public) loc += '<a class="wrong" href="' + esc(wrongUrl(d, n)) + '" target="_blank" rel="noopener" title="' + esc(t('wrong_title')) + '">' + esc(t('wrong')) + '</a>';
       var lat = n.src || n.avg == null ? '' : '<div class="lat"><span class="latbar"><i style="width:' + Math.max(3, Math.round(n.avg / maxAvg * 100)) + '%"></i></span><b>' + ms(n.avg) + '</b></div>';
       if (!n.src && n.ip && n.jitter != null) lat += '<div class="why">' + esc(t('jitter_label')) + ' ' + ms(n.jitter) + '</div>';
-      tr.innerHTML = '<td>' + num + '</td><td>' + addr + '</td><td>' + loc + '</td><td class="hide-sm dim">' + esc(n.as || n.asn || '') + '</td>' +
-        '<td class="num' + (n.loss > 0 ? ' loss-bad' : '') + '">' + (n.src || n.loss == null ? '' : n.loss.toFixed(0) + '%') + '</td>' +
-        '<td class="num">' + lat + '</td><td class="num hide-sm dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
-      var mk = markersByHop[n.src ? 0 : n.hop];
-      if (mk) {
-        var show = function () { map.flyTo(mk.getLatLng(), Math.max(map.getZoom(), 4), { duration: .6 }); mk.openPopup(); var pin = mk.getElement() && mk.getElement().querySelector('.pin'); if (pin) { pin.classList.remove('flash'); void pin.offsetWidth; pin.classList.add('flash'); } $('map').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); };
+      tr.setAttribute('role', 'row');
+      tr.innerHTML = '<td role="cell" class="c-num">' + num + '</td><td role="cell" class="c-addr">' + addr + '</td><td role="cell" class="c-loc">' + loc + '</td><td role="cell" class="hide-sm dim">' + esc(n.as || n.asn || '') + '</td>' +
+        '<td role="cell" data-l="' + esc(t('th_loss')) + '" class="num c-loss' + (n.loss > 0 ? ' loss-bad' : '') + '">' + (n.src || n.loss == null ? '' : n.loss.toFixed(0) + '%') + '</td>' +
+        '<td role="cell" class="num c-lat">' + lat + '</td><td role="cell" class="num hide-sm dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
+      if (n.geo && n.geo.lat != null) {
+        var show = function () {
+          var hop = hopOf(n), at = markersByHop[hop].getLatLng();
+          markersByHop[hop].openPopup(); openHop = hop;
+          map.once('moveend', function () { flashPin(hop); });
+          map.flyTo(at, Math.max(map.getZoom(), 4), { duration: .6 });
+          $('map').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+        };
         tr.className = 'clickable'; tr.tabIndex = 0;
         tr.addEventListener('click', function (e) { if (e.target.closest('.cp, .wrong')) return; show(); });
         tr.addEventListener('keydown', function (e) { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(); } });
@@ -756,17 +820,17 @@
 
   var current = '', baseTitle = document.title;
   function start(target, fm, vs) {
-    document.title = baseTitle;
     if (go.disabled || coolTimer) return;
-    stopReplay();
     target = MenzilMetrics.target(target || '');
     if (!target || target.length > 255 || /[\s/?#@]/.test(target)) {
-      results.hidden = true; last = null; history.replaceState(null, '', location.pathname);
-      setStatus(t('e_bad_host'), true); return;
+      if (!last) history.replaceState(null, '', location.pathname);
+      setStatus(t('e_bad_host'), true); host.focus(); return;   // an open result stays open
     }
+    stopReplay(); document.title = baseTitle;
     var selfTrace = target === SRC.you, privateTrace = selfTrace || $('private').checked || !!(vs && vs.private);
+    var oldUrl = location.href;
     if (privateTrace || !vs) history.replaceState(null, '', location.pathname);
-    if (!vs) { results.hidden = true; last = null; }
+    if (!vs) results.classList.add('stale');   // the old result stays, dimmed, until the first hop answers
     if (fm != null) setFam(fm);
     var useFam = fam, first = true;
     var previous = last, previousCmp = cmpWith;
@@ -777,7 +841,7 @@
       return getJSON('api?stream=1' + (selfTrace ? '&me=1' : '&host=' + encodeURIComponent(target)) +
         (privateTrace ? '&private=1' : '') + (vs ? '&fresh=1' : '') + (useFam ? '&fam=' + useFam : '') + '&pow=' + encodeURIComponent(pw), function (part) {
         liveN = part.hops.filter(function (h) { return h.ip; }).length;
-        part.when = utc(part.time); part.fam = useFam; render(part, first ? false : 'grow');
+        part.when = utc(part.time); part.fam = useFam; results.classList.remove('stale'); render(part, first ? false : 'grow');
         if (first) { first = false; $('mapcard').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
       });
     }
@@ -798,10 +862,14 @@
       })
       .catch(function (e) {
         cmpWith = previousCmp;
-        if (previous) { render(previous, true); host.value = previous.target; }
-        else { results.hidden = true; last = null; }
+        if (previous) {
+          if (!first) { render(previous, false); host.scrollIntoView({ block: 'center' }); }
+          else document.title = pageTitle(previous);
+          if (vs) host.value = previous.target;
+          history.replaceState(null, '', oldUrl);
+        } else { results.hidden = true; last = null; }
         setStatus(e && e.message ? e.message : t('e_unreachable'), true); if (e && e.retry) cooldown(e.message, e.retry); })
-      .then(function () { liveN = 0; solving = false; progress(false); if (!coolTimer) go.disabled = false; });
+      .then(function () { results.classList.remove('stale'); liveN = 0; solving = false; progress(false); if (!coolTimer) go.disabled = false; });
   }
   function openSaved(rid, vsId) {
     go.disabled = true; setStatus(t('loading_saved')); progress(true);

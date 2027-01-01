@@ -24,6 +24,7 @@
     if (url === 'api/challenge') { challenges++; return Response.json({ bits: 0, challenge: 'fixture' }); }
     if (url.startsWith('api/r/')) return Response.json(saved.get(url.slice(6)));
     const q = new URL(url, location.href).searchParams;
+    if (q.get('host') === 'typo') return Response.json({ code: 'bad_host', error: 'bad' }, { status: 400 });
     const ip = q.has('me') ? '192.0.2.4' : '192.0.2.1';
     const d = { target: q.get('host') || ip, ip, private: q.has('private'), cycles: 3,
       time: 1700000000 + (++count * 86400), source: { ip: '192.0.2.5', geo: geo('BR') },
@@ -65,13 +66,21 @@
       node('report').open = false;
       assert(node('host').value === 'example.com', 'URL');
       assert(node('borders').textContent.includes('2 country changes'), 'borders');
+      const before = location.href;
+      node('host').value = 'typo'; node('go').click(); await wait(50);
+      assert(!node('results').hidden && node('tbody').children.length === 3 && location.href === before, 'typo keeps the result');
+      assert(node('host').getAttribute('aria-invalid') === 'true', 'typo is reported');
+      assert(node('host').clientWidth > 180, 'target field is usable');
+      const frame = node('tbody').closest('div');
+      assert(frame.scrollWidth <= frame.clientWidth + 1, 'hops fit without sideways scrolling');
+      assert(node('map').querySelector('.pin.both'), 'start and destination share a pin');
       document.querySelector('[data-act=again]').click(); await wait(150);
       assert(node('story').textContent.includes('33%'), 'destination replies');
       assert(!node('transport').hidden, 'timeline');
       node('play').click(); await wait(200);
       assert(location.search === '?r=aaaaaaaaaa', 'first frame');
       await wait(3400);
-      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 2, 'replay');
+      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 3, 'replay');
       for (const lang of ['tr', 'es', 'pt', 'en']) {
         node('lang').value = lang;
         node('lang').dispatchEvent(new Event('change'));

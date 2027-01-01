@@ -753,7 +753,8 @@ def place_hops(hops, src_pt, registered, ipmaps):
                     was = describe(g) if g else None
                     why = {"kind": "timing", "hop": an, "method": g and g["method"], "label": g and g["label"]}
                     g = dict(ag, method="estimated", detail=f"near hop {an}")
-                    note = (was + ", but its" if was else "Its") + f" timing matches hop {an}"
+                    note = (f"{was}, but it answers too close in time to hop {an} to be that far from it; " if was
+                            else "No usable location of its own; ") + f"shown beside hop {an}"
             h["geo"], h["note"], h["why"] = g, note, why
             h["ix"] = exchange_of(h["ip"])
             if g and g["method"] in CONFIDENT and h.get("best") is not None:

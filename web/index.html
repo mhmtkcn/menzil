@@ -91,6 +91,9 @@
 
   /* results */
   .results.live > :not(.mapcard) { display: none; }
+  .results.stale { opacity: .45; }
+  .maplegend .livenote { display: none; color: var(--ink); font-weight: 600; } .results.live .livenote { display: inline-flex; }
+  .leaflet-popup-content hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
   .results { display: grid; gap: 16px; margin: 16px 0 40px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
   .summary { display: grid; grid-template-columns: 1.4fr repeat(5, 1fr); overflow: hidden; }
@@ -130,8 +133,10 @@
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
   .pin { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: var(--accent); color: var(--on-fill); font: 700 12px system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap; width: max-content; transform: translate(-50%, -50%); }
-  .pin.src { background: var(--ok-fill); } .pin.dst { background: var(--warn); }
+  .pin.src { background: var(--ok-fill); } .pin.dst { background: var(--warn); } .pin.both { background: linear-gradient(90deg, var(--ok-fill) 50%, var(--warn) 50%); }
   .pin.weak { background: var(--panel); color: var(--accent); border: 2px dashed var(--accent); }
+  /* fractional zoom leaves hairlines between tiles: overlap them by half a pixel */
+  .leaflet-container img.leaflet-tile { width: 256.5px !important; height: 256.5px !important; mix-blend-mode: normal; }
   .tiles-light { filter: saturate(.35) brightness(1.04) contrast(.92); }
   .tiles-dark { filter: invert(1) hue-rotate(185deg) saturate(.45) brightness(.78) contrast(.95); }
   .route { stroke-dasharray: 2 10; stroke-linecap: round; animation: flow 1.2s linear 5; }
@@ -245,6 +250,23 @@
   .myip .traceme { margin-left: auto; border: 1px solid var(--accent); color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 6px 14px; font: 600 13px system-ui, sans-serif; cursor: pointer; }
   .myip .traceme:hover { background: var(--accent); color: var(--on-fill); }
   @media (max-width: 640px) { .myip .traceme { margin-left: 0; } }
+  /* phones: the target gets its own row, and each hop is a small block instead of a table row that scrolls sideways */
+  @media (max-width: 640px) {
+    .search { flex-wrap: wrap; }
+    .search input { flex: 1 1 calc(100% - 46px); }
+    .search .fam { flex: 1 1 auto; align-self: stretch; } .search .fam button { flex: 1; }
+    .search .go { flex: 1 1 auto; justify-content: center; min-height: 44px; }
+    .hops table, .hops tbody { display: block; }
+    .hops thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .hops tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px 14px; border-top: 1px solid var(--line); }
+    .hops tbody tr:first-child { border-top: 0; }
+    .hops td { border: 0; padding: 0; } .hops td.hide-sm { display: none; }
+    .c-num { grid-area: 1 / 1 / 3 / 2; } .c-loc { grid-area: 1 / 2; } .c-lat { grid-area: 1 / 3; }
+    .c-loc .loc { margin-right: 6px; } .c-loc .loc + .m { margin-left: 0; }
+    .c-addr { grid-area: 2 / 2; overflow-wrap: anywhere; } .c-loss { grid-area: 2 / 3; font-size: 12px; }
+    .c-loss:not(:empty)::before { content: attr(data-l) " "; color: var(--dim); font-weight: 400; }
+    .c-lat .lat b::after { content: " ms"; font-weight: 400; color: var(--dim); }
+  }
   .path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 18px; font-size: 13px; }
   .path .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; margin-right: 4px; }
   .path .as { padding: 3px 9px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -317,7 +339,7 @@
   <section class="hero">
     <span class="eyebrow"><i></i><span id="live">Live from this server</span></span>
     <h1 data-t-html="h1">See where your packets <span>actually go</span>.</h1>
-    <p class="sub" id="sub">Type a hostname or IP. We run <code>mtr</code> from this server and put every hop on the map, located by router names, internet exchange records and the speed of light.</p>
+    <p class="sub" id="sub">Type a hostname or IP. We run <code>mtr</code> from this server and put every hop on the map, located by router names, internet exchange records and the speed of light. The trace starts at our server, not at your computer.</p>
     <form class="search" id="f" autocomplete="off">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="host" name="host" placeholder="example.com or 8.8.8.8" data-t-ph="placeholder" aria-label="Hostname or IP address" data-t-aria="host_aria" maxlength="8192" required spellcheck="false" autocapitalize="off" autocorrect="off">
@@ -356,7 +378,7 @@
     <div class="card mapcard" id="mapcard">
       <h2 class="sr-only" data-t="k_map">Map</h2>
       <div id="map"></div>
-      <div class="maplegend"><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span><span id="legend-cable" hidden><i class="dot" style="border-radius:0;height:0;border-top:3px dashed var(--amber)"></i><span data-t="cable_legend">possible cable</span></span></div>
+      <div class="maplegend"><span class="livenote" data-t="live_note">Locations may change until the trace finishes</span><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span><span id="legend-cable" hidden><i class="dot" style="border-radius:0;height:0;border-top:3px dashed var(--amber)"></i><span data-t="cable_legend">possible cable</span></span></div>
     </div>
     <div class="card summary" id="summary"></div>
     <div class="card cmp" id="metrics" hidden></div>
@@ -383,9 +405,9 @@
     <div class="card hops">
       <div class="hops-head"><h2 data-t="hops">Hops</h2><span class="note" data-t="hops_note">Click a row to find it on the map · hover an address to copy it</span></div>
       <div style="overflow-x:auto">
-        <table>
-          <thead><tr><th>#</th><th data-t="th_address">Address</th><th data-t="th_location">Location</th><th class="hide-sm" data-t="th_network">Network</th><th class="num" data-t="th_loss">Loss</th><th class="num" data-t="th_avg">Avg latency</th><th class="num hide-sm" data-t="th_bw">Best / worst</th></tr></thead>
-          <tbody id="tbody"></tbody>
+        <table role="table">
+          <thead role="rowgroup"><tr role="row"><th role="columnheader">#</th><th role="columnheader" data-t="th_address">Address</th><th role="columnheader" data-t="th_location">Location</th><th role="columnheader" class="hide-sm" data-t="th_network">Network</th><th role="columnheader" class="num" data-t="th_loss">Loss</th><th role="columnheader" class="num" data-t="th_avg">Avg latency</th><th role="columnheader" class="num hide-sm" data-t="th_bw">Best / worst</th></tr></thead>
+          <tbody id="tbody" role="rowgroup"></tbody>
         </table>
       </div>
     </div>
