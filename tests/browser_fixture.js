@@ -60,6 +60,9 @@
       }
     }), { headers: { 'Content-Type': 'application/x-ndjson' } });
   };
+  const uncaught = [];
+  window.addEventListener('error', e => uncaught.push(e.message));
+  window.addEventListener('unhandledrejection', e => uncaught.push(String(e.reason)));
   window.addEventListener('load', async () => {
     try {
       await wait(100);
@@ -112,14 +115,22 @@
       assert(!location.search && document.querySelector('[data-act=link]').hidden, 'a stopped trace has no link');
       history.back(); await wait(150);
       assert(location.href === before, 'Back returns to the earlier result');
+      assert(node('map').querySelector('.pin') && node('whole').hidden, 'the page moving the map is not the visitor leaving the route');
       const pick = node('tbody').children[1].querySelector('button.hopnum');
       pick.focus(); pick.click(); await wait(50);
       assert(pick.closest('tr').getAttribute('aria-current') === 'true' && /Hop 1/.test(node('say').textContent), 'the picked hop is marked and announced');
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(300);
       assert(!node('tbody').querySelector('.picked'), 'Escape closes the popup');
       pick.click(); await wait(700);
+      const fading = document.querySelector('.leaflet-popup .totable');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      fading.click();
+      assert(document.activeElement.closest('#tbody'), 'the table button works while its popup fades');
+      pick.click(); await wait(700);
       node('lang').value = 'tr'; node('lang').dispatchEvent(new Event('change')); node('theme').click(); await wait(50);
       assert(node('tbody').querySelectorAll('.picked').length === 1 && document.querySelector('.leaflet-popup .totable'), 'language and theme keep the picked hop');
+      assert([...document.querySelectorAll('.leaflet-popup-close-button')].pop().getAttribute('aria-label') === 'Kapat', 'the popup close button is translated');
+      assert(node('backhop').hidden === (innerWidth >= 1360), 'the way back to the table survives a language change');
       node('theme').click(); node('lang').value = 'en'; node('lang').dispatchEvent(new Event('change'));
       document.querySelector('.leaflet-popup .totable').click();
       assert(document.activeElement.closest('#tbody'), 'the popup leads back to the table');
@@ -155,6 +166,8 @@
       assert(location.search === '?r=aaaaaaaaaa', 'first frame');
       await wait(3400);
       assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 7, 'replay');
+      assert(node('changes').children.length > 0 && !/⇒/.test(node('changes').textContent), 'each change has its own line');
+      assert(node('mapcard').nextElementSibling === node('machine'), 'Time Machine sits with the map');
       const english = node('status').textContent;
       for (const lang of ['tr', 'es', 'pt', 'en']) {
         node('lang').value = lang;
@@ -179,6 +192,8 @@
       assert(document.documentElement.scrollWidth <= innerWidth + 1, 'comparison overflow');
       node('map-mode').click();
       assert(node('lg').hidden, 'map mode');
+      assert(getComputedStyle(document.querySelector('.myip .cp')).opacity === '1', 'the address copy button is visible');
+      assert(!uncaught.length, 'page error: ' + uncaught[0]);
       document.title = 'PASS';
     } catch (e) { document.title = 'FAIL ' + e.message; }
   });

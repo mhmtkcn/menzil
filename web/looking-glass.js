@@ -265,7 +265,7 @@ export function mount(sites, { $, solve, copy, t, applyLang, utc, resize }) {
     } catch (error) {
       pre.textContent = controller.signal.reason === 'timeout' ? t('lg_timeout') :
         controller.signal.aborted ? t('lg_cancelled') : error instanceof TypeError ? t('e_unreachable') : error.message;
-      pre.style.color = 'var(--warn-ink)';
+      pre.classList.add('err');
       return {heading, error: pre.textContent};
     } finally {
       clearTimeout(timer);

@@ -14,6 +14,11 @@ test('only the hostname of pasted URLs is used', () => {
   assert.equal(target('http://[2001:db8::1]/'), '2001:db8::1');
   assert.equal(target('2001:db8::1'), '2001:db8::1');
   assert.equal(target('https://'), '');
+  assert.equal(target('example.com/path?q=1#x'), 'example.com');
+  assert.equal(target('2001:db8::1'), '2001:db8::1');
+  assert.equal(target('192.0.2.0/24'), '192.0.2.0/24');   // a network stays an error
+  assert.equal(target('2001:db8::/32'), '2001:db8::/32');
+  assert.equal(target('user@example.com/x'), 'user@example.com');
 });
 
 test('fiber estimate compares the displayed mean, not the fastest sample', () => {

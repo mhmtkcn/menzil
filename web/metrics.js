@@ -2,7 +2,8 @@
 const MenzilMetrics = (function () {
   function target(value) {
     value = value.trim();
-    if (!/^https?:\/\//i.test(value)) return value;
+    if (!/^https?:\/\//i.test(value))   // a pasted path is dropped; 192.0.2.0/24 is a network, not a target
+      return /^[\d.]+\/\d+$|^[\da-f:.]*:[\da-f:.]*\/\d+$/i.test(value) ? value : value.replace(/[/?#].*$/s, '');
     try { return new URL(value).hostname.replace(/^\[|\]$/g, ''); }
     catch (_) { return ''; }
   }

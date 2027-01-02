@@ -89,9 +89,10 @@
     if ($('runtext').textContent !== s) $('runtext').textContent = s;
     $('runstop').hidden = !active;
   }
+  var loading = false;   // a saved trace or the example is on its way
   function runButtons(on) {   // during a limit's countdown only the buttons that would trace stay off
     document.querySelectorAll('.toolbar [data-act]').forEach(function (b) { b.disabled = on || (!!coolTimer && /^(again|dual)$/.test(b.getAttribute('data-act'))); });
-    document.querySelectorAll('.chip, .traceme').forEach(function (b) { b.disabled = on || !!active || !!coolTimer; });
+    document.querySelectorAll('.chip, .traceme').forEach(function (b) { b.disabled = on || loading || !!active || !!coolTimer; });
     ['seeall', 'scrub', 'play'].forEach(function (id) { $(id).disabled = on; });
   }
   function toast(s) { var el = $('toast'); el.textContent = s; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 1600); }
@@ -136,8 +137,10 @@
   $('theme').addEventListener('click', function () {
     var next = isDark() ? 'light' : 'dark';
     root.setAttribute('data-theme', next); try { localStorage.setItem('mtr-theme', next); } catch (e) {}
-    setTiles(); if (last || example) drawMap(last || example, true);
+    retheme();
   });
+  function retheme() { setTiles(); if (map && (last || example)) drawMap(last || example, true); }
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!root.hasAttribute('data-theme')) retheme(); });   // until the visitor picks one, the page follows the system
 
   /* ---------- IP version ---------- */
   function setFam(v) {
@@ -161,7 +164,7 @@
     c.innerHTML = '<span>' + esc(r.length ? t('recent') : t('try')) + '</span>';
     if (r.length) r.forEach(function (s) { c.appendChild(chip(s, true)); });
     examples().filter(function (x) { return r.indexOf(x[0]) < 0; }).slice(0, r.length ? 3 : 6).forEach(function (x) { c.appendChild(chip(x[0], false, x[1])); });
-    drawMyIp(); runButtons(!!active);
+    drawMyIp(); runButtons(!!active || loading);
   }
   var infoDone = false;
   function drawMyIp() {   // "Your IP address 2800:1e0:… ⧉ · IPv6 · AS7195 EdgeUno · Miami, US   [Trace my IP]"
@@ -364,11 +367,13 @@
   $('export').addEventListener('toggle', function () { if (this.open) this.querySelector('.menuitem').focus(); });
 
   /* ---------- map ---------- */
+  function calm() { return matchMedia('(prefers-reduced-motion: reduce)').matches; }
   function zoomName(a) { var s = t(a.classList.contains('leaflet-control-zoom-in') ? 'zoom_in' : 'zoom_out'); a.title = s; a.setAttribute('aria-label', s); }
   function ensureMap() {
     if (map) return;
-    map = L.map('map', { worldCopyJump: true, zoomControl: true, attributionControl: true, zoomSnap: 0.25,
+    map = L.map('map', { worldCopyJump: true, zoomControl: true, attributionControl: true, zoomSnap: 0.25, zoomAnimation: !calm(), fadeAnimation: !calm(),
       scrollWheelZoom: false, dragging: !matchMedia('(pointer: coarse)').matches }).setView([15, -60], 2);
+    map.on('popupopen', function (e) { var x = e.popup.getElement().querySelector('.leaflet-popup-close-button'); if (x) x.setAttribute('aria-label', t('close_popup')); });
     map.on('dragstart zoomstart', function () { if (!fitting) offRoute(); });
     /* The map must not trap the page: a plain wheel or one finger scrolls past it, Ctrl/⌘ + wheel or two fingers move the map. */
     $('map').addEventListener('wheel', function (e) {
@@ -389,15 +394,18 @@
     return pts;
   }
   function mapHint(s) { var el = $('maphint'); el.textContent = s; el.classList.add('on'); clearTimeout(mapHint.t); mapHint.t = setTimeout(function () { el.classList.remove('on'); }, 1200); }
-  var fitting = 0;
-  function settle() { clearTimeout(fitting); fitting = setTimeout(function () { fitting = 0; }, 700); $('whole').hidden = true; }   // the page, not the visitor, is moving the map
+  var fitting = false;
+  function settle(move) { fitting = true; try { move(); } finally { fitting = false; } $('whole').hidden = true; }   // the page, not the visitor, is moving the map: at once, so no later event looks like the visitor's
+  function fitPoints(pts) { if (pts.length > 1) fitRoute(L.latLngBounds(pts)); else if (pts.length) settle(function () { map.setView(pts[0], 5, { animate: false }); }); }
   function offRoute() { $('whole').hidden = !!last && last.type === 'start'; }   // the view has left the route: offer the way back
   function fitRoute(bounds) {   // as close as the pins and the legend allow, and never so far out that the world repeats
     var size = map.getSize(), side = Math.min(70, size.x * .12), foot = size.x < 600 ? 95 : 65;   // the legend wraps on phones
-    settle(); map.setMinZoom(0);
-    var fit = map.getBoundsZoom(bounds, false, L.point(side + (size.x < 600 ? 78 : side), 45 + foot));
-    map.setMinZoom(Math.min(fit, Math.ceil(Math.log2(size.x / 256) * 4) / 4));
-    map.fitBounds(bounds, { paddingTopLeft: [size.x < 600 ? 78 : side, 45], paddingBottomRight: [side, foot], maxZoom: 6 });
+    settle(function () {
+      map.setMinZoom(0);
+      var fit = map.getBoundsZoom(bounds, false, L.point(side + (size.x < 600 ? 78 : side), 45 + foot));
+      map.fitBounds(bounds, { paddingTopLeft: [size.x < 600 ? 78 : side, 45], paddingBottomRight: [side, foot], maxZoom: 6, animate: false });
+      map.setMinZoom(Math.min(fit, Math.ceil(Math.log2(size.x / 256) * 4) / 4));   // last: raising it first would start a zoom of its own
+    });
   }
 
   /* ---------- pins: places too close to tell apart at this zoom share one pin ---------- */
@@ -416,7 +424,8 @@
     var row = document.querySelector('#tbody tr.picked button.hopnum'), inMap = $('map').contains(document.activeElement);
     map.closePopup(); if (inMap && row) row.focus({ preventScroll: true });
   });
-  $('whole').addEventListener('click', function () { $('map').focus({ preventScroll: true }); this.hidden = true; map.closePopup(); if (drawMap.pts && drawMap.pts.length > 1) fitRoute(L.latLngBounds(drawMap.pts)); else if (drawMap.pts && drawMap.pts.length) { settle(); map.setView(drawMap.pts[0], 5); } });
+  $('whole').addEventListener('click', function () { $('map').focus({ preventScroll: true }); this.hidden = true; map.closePopup(); fitPoints(drawMap.pts || []); });
+  function hopButton(hop) { return document.querySelector('#tbody tr[data-hop="' + hop + '"] button.hopnum'); }
   function hopOf(n) { return n.src ? 0 : n.hop; }
   function pinLabel(items) {   // S · 1, 3 · 4, 9–12: a dash only for hops in an unbroken row
     var out = [], i = 0;
@@ -451,20 +460,25 @@
       var isSrc = c.items.some(function (n) { return n.src; }), isDst = c.items.some(function (n) { return n.ip === pinGroups.target; });
       var kind = isSrc && isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'both weak' : 'both') : isSrc ? 'src' : isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'dst weak' : 'dst') : c.items.every(function (n) { return weak(n.geo); }) ? 'weak' : 'hop';
       var icon = L.divIcon({ className: '', html: '<div class="pin' + (kind === 'hop' ? '' : ' ' + kind) + '">' + esc(c.text) + '</div>', iconSize: [0, 0] });
-      var html = c.places.map(function (g) {
-        return '<b>' + esc(locationLabel(g.items[0].geo)) + '</b><br>' + g.items.map(function (n) {
+      var named = [];   // one heading per place name, even when its hops sit at slightly different points
+      c.places.forEach(function (g) {
+        var label = locationLabel(g.items[0].geo), same = named.filter(function (x) { return x.label === label; })[0];
+        if (same) same.items = same.items.concat(g.items).sort(function (x, y) { return hopOf(x) - hopOf(y); }); else named.push({ label: label, items: g.items });
+      });
+      var html = named.map(function (g) {
+        return '<b>' + esc(g.label) + '</b><br>' + g.items.map(function (n) {
           return '<span data-hop="' + hopOf(n) + '">' + esc(n.src ? t('p_start') : t('p_hop', { n: n.hop })) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '') + '</span>';
         }).join('<br>');
       }).join('<hr>') + '<button type="button" class="totable">' + esc(t('in_table')) + '</button>';
       pins.push({ at: c.at, text: c.text, kind: kind });
-      var name = c.places.map(function (g) {
-        return g.items.map(function (n) { return n.src ? t('p_start') : t('p_hop', { n: n.hop }); }).join(', ') + ' · ' + locationLabel(g.items[0].geo).replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim();
+      var name = named.map(function (g) {
+        return g.items.map(function (n) { return n.src ? t('p_start') : t('p_hop', { n: n.hop }); }).join(', ') + ' · ' + g.label.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim();
       }).join('; ');
       var m = L.marker(c.at, { icon: icon, riseOnHover: true, title: name, zIndexOffset: isSrc || isDst ? 1000 : 0 }).bindPopup(html, { maxWidth: Math.min(360, map.getSize().x - 70), maxHeight: 260 }).addTo(layer);
       m.on('popupopen', function () {
         var all = c.items.map(hopOf); openHop = all[0]; markHops(all.indexOf(picked) >= 0 ? [picked] : all);
         var go = m.getPopup().getElement().querySelector('.totable');
-        go.onclick = function () { var b = document.querySelector('#tbody tr[data-hop="' + marked[0] + '"] button.hopnum'); scrollTo(b, 'center'); b.focus({ preventScroll: true }); };
+        go.onclick = function () { var b = hopButton(marked.length ? marked[0] : all[0]); if (!b) return; scrollTo(b, 'center'); b.focus({ preventScroll: true }); };
       }).on('popupclose', function () { if (redrawing) return; openHop = picked = null; markHops([]); });
       var el = m.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', name); }
       c.items.forEach(function (n) { markersByHop[hopOf(n)] = m; });
@@ -521,15 +535,14 @@
     var box = $('map').clientWidth + 'x' + $('map').clientHeight;
     if (keepView === 'grow') keepView = path === drawMap.path && !drawMap.timer;
     if (box !== drawMap.box) keepView = false;
-    drawMap.path = path; drawMap.box = box; drawMap.pts = pts;
+    drawMap.missed = false; drawMap.path = path; drawMap.box = box; drawMap.pts = pts;
     if (d.type === 'start') $('whole').hidden = true;
     if (!keepView) {
       clearTimeout(drawMap.timer);
       drawMap.timer = setTimeout(function () {
         drawMap.timer = null;
-        map.invalidateSize();
-        if (pts.length > 1) fitRoute(L.latLngBounds(pts));
-        else if (pts.length) { settle(); map.setView(pts[0], 5); }
+        if (!$('map').clientWidth) { drawMap.missed = true; return; }   // hidden behind the looking glass: fit when it is shown again
+        map.invalidateSize(); fitPoints(pts);
       }, 30);
     }
     return pts;
@@ -606,38 +619,40 @@
   /* Keep only pointers locally. No API enumerates another visitor's saved IDs. */
   var historyKey = 'menzil-history:' + location.pathname;
   var records = [], frames = [], frameIndex = -1, playing = false, playTimer, generation = 0;
-  try {
-    var raw = JSON.parse(localStorage.getItem(historyKey) || '[]');
-    if (Array.isArray(raw)) records = raw.filter(Journey.valid).slice(-200);
-  } catch (_) {}
+  function readHistory() {   // again before every change: another tab may have added traces
+    try {
+      var raw = JSON.parse(localStorage.getItem(historyKey));
+      if (Array.isArray(raw)) records = raw.filter(Journey.valid).slice(-200);
+    } catch (_) {}
+  }
+  readHistory();
   function persistHistory() {
     try { localStorage.setItem(historyKey, JSON.stringify(records)); } catch (_) {}
   }
   function record(d) {
     if (d.private) return;
-    var before = records;
+    readHistory(); var before = records;
     for (var item of [cmpWith, d]) {
       if (item && item.ip !== SRC.you) records = Journey.index(records, item);
     }
     if (records !== before) persistHistory();
   }
-  function changes(d, c) {
+  function changes(d, c) {   // latency, hops and networks are in the comparison card just below
     if (!c) return '';
-    var o = c.old, lines = [t(c.state, { n: c.at })];
-    if (c.oldNets !== c.newNets) lines.push((c.oldNets || '—') + ' → ' + (c.newNets || '—'));
+    var o = c.old, lines = ['<b>' + esc(t(c.state, { n: c.at })) + '</b>'];
+    function both(label, a, b) { lines.push('<span class="dim">' + esc(label) + '</span><br>' + esc(t('tm_before')) + ' ' + esc(a || '—') + '<br>' + esc(t('tm_after')) + ' ' + esc(b || '—')); }
     var from = routeLabel(o), to = routeLabel(d);
-    if (from !== to) lines.push(from + ' ⇒ ' + to);
+    if (from !== to) both(t('borders'), from, to);
     var oldCable = Journey.cables(o), newCable = Journey.cables(d);
-    if (oldCable !== newCable) lines.push(t('cable_legend') + ' ' + (oldCable || '—') + ' → ' + (newCable || '—'));
-    lines.push(t('avg_rtt') + ' ' + (ms(c.oldMs) || '—') + ' → ' + (ms(c.newMs) || '—') + ' ms');
-    return lines.join(' · ');
+    if (oldCable !== newCable) both(t('cable_legend'), oldCable, newCable);
+    return lines.map(function (x) { return '<div>' + x + '</div>'; }).join('');
   }
   var cleared = null;   // what Clear removed, until another result opens
   function drawTimeline(d, c) {
     if (cleared && cleared.id !== d.id) cleared = null;
     $('clearHistory').textContent = t(cleared ? 'undo' : 'forget');
     $('transport').hidden = $('frame').hidden = !!cleared;
-    if (cleared) { $('machine').hidden = false; $('changes').textContent = t('cleared'); return; }
+    if (cleared) { $('machine').hidden = false; $('changes').textContent = t('cleared'); changes.html = null; return; }
     frames = Journey.timeline(records, d);
     frameIndex = frames.findIndex(function (x) { return x.id === d.id; });
     $('machine').hidden = frameIndex < 0 || d.ip === SRC.you || frames.length < 2;
@@ -649,7 +664,8 @@
     $('nextFrame').disabled = frameIndex === frames.length - 1;
     if (at && at.disabled && $('transport').contains(at)) $('scrub').focus({ preventScroll: true });   // the last step turned this button off
     $('play').textContent = t(playing ? 'pause' : 'play');
-    $('changes').textContent = frameIndex === 0 && !c ? t('tm_first') : changes(d, c);
+    var said = frameIndex === 0 && !c ? esc(t('tm_first')) : changes(d, c);
+    if (changes.html !== said) $('changes').innerHTML = changes.html = said;
   }
   function stopReplay() {
     generation++; playing = false; clearTimeout(playTimer);
@@ -680,7 +696,7 @@
       else stopReplay();
     } catch (_) {
       if (ticket !== generation) return;
-      stopReplay(); $('scrub').value = frameIndex; $('changes').textContent = t('history_error');
+      stopReplay(); $('scrub').value = frameIndex; $('changes').textContent = t('history_error'); changes.html = null;
     }
   }
   $('scrub').addEventListener('change', function () { seek(Number(this.value)); });
@@ -693,10 +709,15 @@
   });
   $('clearHistory').addEventListener('click', function () {
     stopReplay();
-    if (cleared) { records = cleared.records; cleared = null; persistHistory(); drawTimeline(last, comparison(last, cmpWith)); return; }
-    cleared = { id: last.id, records: records };
-    var ids = new Set(frames.map(function (f) { return f.id; }));
-    records = records.filter(function (x) { return !ids.has(x.id); });
+    readHistory();
+    if (cleared) {
+      var back = cleared.rows; cleared = null;
+      records = records.filter(function (x) { return !back.some(function (r) { return r.id === x.id; }); }).concat(back).sort(function (a, b) { return a.time - b.time; }).slice(-200);
+      persistHistory(); drawTimeline(last, comparison(last, cmpWith)); return;
+    }
+    var rows = Journey.timeline(records, last);
+    cleared = { id: last.id, rows: rows };
+    records = records.filter(function (x) { return rows.indexOf(x) < 0; });
     persistHistory(); drawTimeline(last);
   });
 
@@ -704,8 +725,8 @@
   function pageTitle(d) { return d.private ? baseTitle : d.target + ' · ' + t('n_hops', { n: d.hops.length }) + ' · Menzil'; }
   function render(d, again) {
     d.hops.forEach(function (h) { if (!h.ip) { h.avg = h.best = h.worst = null; } });
-    if (d !== last) { picked = openHop = null; marked = []; }
-    last = d; results.hidden = false; $('skip').hidden = d.type === 'start'; results.classList.remove('example'); root.classList.add('compact'); $('backhop').hidden = true;
+    if (d !== last) { picked = openHop = null; marked = []; $('backhop').hidden = true; }
+    last = d; results.hidden = false; $('skip').hidden = d.type === 'start'; results.classList.remove('example'); root.classList.add('compact');
     var live = d.type === 'start';
     results.classList.toggle('live', live);
     var pts = drawMap(d, again);
@@ -739,12 +760,23 @@
     return fetch('example.json').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
       .then(function (d) { d.example = true; d.when = utc(d.time); return example = d; });
   }
+  /* Cable guesses come from data that may not be redistributed, so example.json has none. The server that saved this trace can add them. */
+  function exampleCables(d) {
+    if (!d.saved || d.cabled) return d;
+    d.cabled = true;
+    return Promise.race([getJSON('api/r/' + d.saved), new Promise(function (ok) { setTimeout(ok, 1500); })]).then(function (x) {
+      if (x && x.ok && x.j.hops) d.hops.forEach(function (h, i) { var s = x.j.hops[i]; if (s && s.ip === h.ip && s.cable) h.cable = s.cable; });
+      return d;
+    }, function () { return d; });
+  }
   function openExample(push) {
-    loadExample().then(function (d) {
+    var ticket = ++opening;
+    loadExample().then(exampleCables).then(function (d) {
+      if (ticket !== opening) return;   // the visitor moved on while it loaded
       cmpWith = null; host.value = d.target; visit(d, '?example=1', push); render(d, false);
       setStatus(function () { return t('example', { from: place(d.source.geo), to: d.target }); });
       scrollTo($('story'), 'start'); if (push) $('story').focus({ preventScroll: true });
-    }).catch(function () { showHome(); setStatus(function () { return t('e_unreachable'); }, true); });
+    }).catch(function () { if (ticket !== opening) return; showHome(); setStatus(function () { return t('e_unreachable'); }, true); });
   }
   $('seeall').addEventListener('click', function () { openExample(true); });
   function toHops() { $('hops-h').focus({ preventScroll: true }); scrollTo($('hops-h'), 'start'); }
@@ -854,13 +886,14 @@
         '<td role="cell" class="num c-lat">' + lat + '</td><td role="cell" data-l="' + esc(t('th_bw')) + '" class="num c-bw dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
       if (onMap) {
         var show = function (byKey) {
-          var hop = hopOf(n), at = markersByHop[hop].getLatLng();
+          var hop = hopOf(n); if (!markersByHop[hop]) return;
+          var at = markersByHop[hop].getLatLng();
           markersByHop[hop].openPopup(); openHop = picked = hop; markHops([hop]);
           offRoute(); say(t('shown_hop', { hop: n.src ? t('p_start') : t('p_hop', { n: n.hop }), place: n.geo.label }));
           map.once('moveend', function () { flashPin(hop); });
-          map.flyTo(at, Math.max(map.getZoom(), 4), { duration: .6 });
+          if (calm()) map.setView(at, Math.max(map.getZoom(), 4), { animate: false }); else map.flyTo(at, Math.max(map.getZoom(), 4), { duration: .6 });
           if (matchMedia('(min-width: 1360px)').matches) return;   // the map is already beside the table
-          $('backhop').hidden = false; $('backhop').onclick = function () { this.hidden = true; scrollTo(tr, 'center'); tr.querySelector('button.hopnum').focus({ preventScroll: true }); };
+          $('backhop').hidden = false; $('backhop').onclick = function () { this.hidden = true; var b = hopButton(hop); if (b) { scrollTo(b, 'center'); b.focus({ preventScroll: true }); } };   // found again: a language change rebuilds the rows
           scrollTo($('map'), 'center'); if (byKey) $('backhop').focus({ preventScroll: true });
         };
         tr.className = 'clickable';
@@ -885,6 +918,7 @@
     if (!on) { bar.style.width = '100%'; progress.t = setTimeout(function () { prog.classList.remove('on'); bar.style.width = '0'; }, 300); return; }
     prog.classList.add('on'); var t0 = Date.now();
     timer = setInterval(function () { var s = (Date.now() - t0) / 1000; bar.style.width = $('livefill').style.width = Math.min(95, s / 12 * 100) + '%';
+      if (!active) return;   // a saved trace is loading: nothing is being sent
       var now = liveN ? t('live_hops', { n: liveN }) : solving && hardPow ? t('pow_harder') : s < 7 ? t('sending', { t: current }) : s < 11 ? t('locating') : t('almost');
       if (statusEl.textContent !== now) { statusEl.textContent = now; note(now); }
       if ($('livetext').textContent !== now) $('livetext').textContent = now; }, 250);
@@ -965,7 +999,7 @@
     scrollTo($('story'), 'start');
   }
 
-  function scrollTo(el, block) { el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: block }); }
+  function scrollTo(el, block) { el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: block }); }
 
   /* ---------- browser history: each trace is one step, and Back shows it again without new probes ---------- */
   var seen = new Map(), opening = 0, step = history.state && history.state.n || 0;
@@ -995,7 +1029,7 @@
   /* ---------- the Trace button becomes "Stop watching" while a trace runs ---------- */
   var active = null, startedAt = 0;
   function setGo(on) { go.classList.toggle('stop', on); go.querySelector('span').textContent = t(on ? 'stop_watching' : 'trace'); go.querySelector('kbd').hidden = on; }
-  function idle() { results.classList.remove('stale'); liveN = 0; solving = false; setGo(false); if (!coolTimer) go.disabled = false; progress(false); }
+  function idle() { loading = false; results.classList.remove('stale'); liveN = 0; solving = false; setGo(false); if (!coolTimer) go.disabled = false; progress(false); }
 
   var current = '';
   function start(target, fm, vs, auto) {
@@ -1072,7 +1106,7 @@
       });
   }
   function openSaved(rid, vsId, back) {
-    var ticket = ++opening;
+    var ticket = ++opening; loading = true;
     go.disabled = true; setStatus(function () { return t('loading_saved'); }); progress(true);
     var older = vsId ? getJSON('api/r/' + encodeURIComponent(vsId)).then(function (x) { return x.ok ? x.j : null; }, function () { return null; }) : Promise.resolve(null);
     Promise.all([getJSON('api/r/' + encodeURIComponent(rid)), older]).then(function (both) {
@@ -1111,7 +1145,7 @@
     applyLang();
     if (i.locations && i.locations.length) {
       import('./looking-glass.js').then(({ mount }) => {
-        mount(i.locations, { $, solve, copy, t, applyLang, utc, resize: () => map && map.invalidateSize() });
+        mount(i.locations, { $, solve, copy, t, applyLang, utc, resize: () => { if (map) { map.invalidateSize(); if (drawMap.missed && (last || example)) drawMap(last || example, true); } } });
         if (i.map === false) { $('lg-mode').click(); $('modes').hidden = true; }
       }).catch(() => setStatus(() => t('e_unexpected'), true));
     }
