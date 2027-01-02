@@ -39,8 +39,16 @@
       const line = obj => new TextEncoder().encode(JSON.stringify(obj) + '\n');
       return new Response(new ReadableStream({ start(c) {
         c.enqueue(line({ type: 'start', target: 'cut.example', ip: '192.0.2.8', source: { ip: '192.0.2.5', geo: geo('BR') } }));
-        c.enqueue(line({ type: 'hops', hops: [{ hop: 1, ip: '192.0.2.3', name: 'edge-1.example.net', geo: geo('US'), loss: 0, avg: 80, best: 79, worst: 81 }] }));
+        c.enqueue(line({ type: 'hops', hops: [{ hop: 1, ip: '192.0.2.3', name: 'edge-1.example.net', as: 'AS64500 Example Telecommunications Ltd', geo: { ...geo('US'), label: 'Example City, Example Province, US' },
+          loss: 0, avg: 314.5, best: 292.3, worst: 358.8, jitter: 33.3, cable: { from: 0, land: true, guesses: [{ id: 'a', name: 'Example-1', from: 'Example Beach, United States', to: 'Example Bay, United Kingdom' }, { name: 'Example-2' }] } }] }));
         setTimeout(() => c.close(), 50);
+      } }), { headers: { 'Content-Type': 'application/x-ndjson' } });
+    }
+    if (q.get('host') === 'early.example') {   // one address, no reply times yet
+      const line = obj => new TextEncoder().encode(JSON.stringify(obj) + '\n');
+      return new Response(new ReadableStream({ start(c) {
+        c.enqueue(line({ type: 'start', target: 'early.example', ip: '192.0.2.8', source: { ip: '192.0.2.5', geo: geo('BR') } }));
+        c.enqueue(line({ type: 'hops', hops: [{ hop: 1, ip: '192.0.2.3', geo: geo('US') }] }));
       } }), { headers: { 'Content-Type': 'application/x-ndjson' } });
     }
     if (q.get('host') === 'proxy.example') return new Response('<html>', { status: 200 });
@@ -79,7 +87,10 @@
       node('go').click();
       assert(/^Enter a hostname/.test(node('status').textContent), 'an empty field gets the page\'s own message');
       node('host').value = 'https://example.com/test?q=secret';
-      node('host').focus(); node('go').click(); await wait(150);
+      node('host').focus(); node('go').click();
+      const second = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      node('go').dispatchEvent(second); assert(second.defaultPrevented, 'a second Enter does not stop the trace');
+      await wait(150);
       assert(document.activeElement === node('go'), 'stray keys cannot change the address during a trace');
       assert(node('results').classList.contains('live') && node('map').querySelector('.pin'), 'live map');
       const stop = node('livestop').getBoundingClientRect();
@@ -132,8 +143,17 @@
       node('host').value = 'cut.example'; node('go').click(); await wait(250);
       assert(node('tbody').children.length === 2 && /connection dropped/.test(node('story').textContent) && /connection dropped/.test(node('status').textContent), 'a lost connection keeps the hops found');
       assert(node('tbody').querySelector('.name wbr') && node('tbody').querySelector('.name').textContent === 'edge-1.example.net', 'router names break at dots');
+      for (const lang of ['tr', 'es', 'pt', 'en']) {
+        node('lang').value = lang; node('lang').dispatchEvent(new Event('change')); await wait(20);
+        const hold = node('tbody').closest('div');
+        assert(hold.scrollWidth <= hold.clientWidth + 1, 'a long hop fits its table ' + lang + ' ' + hold.scrollWidth + '/' + hold.clientWidth);
+      }
       history.back(); await wait(150);
       assert(location.href === before, 'Back after a lost connection');
+      node('host').value = 'early.example'; node('go').click(); await wait(100);
+      node('livestop').click(); await wait(100);
+      assert(/You stopped this trace before/.test(node('story').textContent) && !/not reached/.test(node('results').textContent), 'an early stop is not reported as unreachable');
+      history.back(); await wait(150);
       assert(node('map').querySelector('.pin') && node('whole').hidden, 'the page moving the map is not the visitor leaving the route');
       // CI runs on a fast clock that may skip animation frames, so the map moves at once until the popup position is checked.
       const media = window.matchMedia, pan = L.Map.prototype.panBy;
@@ -207,7 +227,7 @@
       node('play').click(); await wait(200);
       assert(location.search === '?r=aaaaaaaaaa', 'first frame');
       await wait(3400);
-      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 8, 'replay');
+      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 9, 'replay');
       assert(node('changes').children.length > 0 && !/⇒/.test(node('changes').textContent), 'each change has its own line');
       assert(node('mapcard').nextElementSibling === node('machine'), 'Time Machine sits with the map');
       assert(node('cmp').hidden && node('changes').textContent.includes('Avg latency'), 'one place says what changed');

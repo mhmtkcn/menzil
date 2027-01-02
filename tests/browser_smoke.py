@@ -29,7 +29,7 @@ def main():
     handler = functools.partial(LocalPage, directory="web")
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        for width in (390, 1280):
+        for width in (390, 1280, 1366):
             with tempfile.TemporaryDirectory() as profile:
                 result = subprocess.run([chrome, "--headless", "--disable-gpu", "--disable-background-networking",
                                          "--user-data-dir=" + profile, f"--window-size={width},900",

@@ -232,7 +232,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   @media (max-width: 640px) {
     .brand span { display: none; } .bar { gap: 8px; }
     .mapbox:has(.leaflet-popup) :is(.leaflet-control-zoom, .whole, .maplegend) { visibility: hidden; }   /* the popup needs the room */
-    .toolbar { position: relative; } .exportmenu { position: static; } .exportmenu .menu { left: 0; max-width: 100%; }
+    .toolbar { position: relative; } .exportmenu { position: static; } .exportmenu .menu { left: auto; right: 0; max-width: 100%; } .toolbar:has([data-act=link][hidden]) .menu { left: 0; right: auto; }
     .toolbar { display: grid; grid-template-columns: 1fr 1fr; } .toolbar .spacer { display: none; } .toolbar > .iconbtn, .toolbar summary { width: 100%; justify-content: center; } #dual, .runnote { grid-column: 1 / -1; }
     details.report summary { flex-wrap: wrap; gap: 2px 10px; } details.report summary .hint { flex-basis: 100%; }
   }
@@ -281,6 +281,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   }
   @media (max-width: 640px) { #map { height: 360px; } .latbar { display: none; } .go kbd, .slash { display: none !important; } .search #host { font-size: 16px; min-height: 44px; } .cp { opacity: 1; } }
   /* wide screens: the map stays beside the table, so finding a hop never loses your place */
+  @media (min-width: 1360px) and (max-width: 1535px) { .hops th, .hops td { padding-left: 6px; padding-right: 6px; } .hops thead th { white-space: normal; } }   /* the map takes a third of a laptop screen */
   @media (min-width: 1360px) {
     .compact .wrap { max-width: 1560px; }
     .results:not(.live):not(.example) { grid-template-columns: minmax(0, 1fr) 37%; grid-template-rows: auto auto auto 1fr; }
@@ -318,7 +319,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     .search .fam { flex: 1 1 auto; align-self: stretch; } .search .fam label { flex: 1; }
     .search .go { flex: 1 1 auto; justify-content: center; min-height: 44px; }
   }
-  @media (max-width: 719px) {
+  @media (max-width: 759px) {
     .hops table, .hops tbody { display: block; }
     .hops thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .hops tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px 14px; border-top: 1px solid var(--line); }
@@ -341,14 +342,14 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .rpki-valid { background: rgba(22,163,74,.13); color: var(--ok-ink); } .rpki-invalid { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn-ink); }
   .rpki-unknown { background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
   .story { padding: 14px 18px; } .story .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
-  #story h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: 17px; } #story .tgt { font-family: var(--mono); overflow-wrap: anywhere; } #story h2 small { font: 13px var(--mono); color: var(--muted); } #story .verdict { margin-left: 0; }
+  #story h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: 17px; } #story .tgt { font-family: var(--mono); overflow-wrap: anywhere; } #story h2 small { overflow-wrap: anywhere; font: 13px var(--mono); color: var(--muted); } #story .verdict { margin-left: 0; }
   .ran { margin-top: 2px; font-size: 13px; color: var(--muted); } .ran b { color: var(--ink); font-weight: 600; }
   .story .more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 32px; } .story .more p { font-size: 14px; color: var(--muted); margin-top: 8px; }
   .story p { margin: 4px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 80ch; }
   .ixnote { color: var(--ok-ink); font-size: 12px; margin-top: 2px; }
   .jump { color: var(--amber-ink); font-size: 12px; margin-top: 2px; }
   .cable { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .cable a { color: var(--amber-ink); font-weight: 600; } .cable summary { width: max-content; padding: 3px 0; color: var(--accent-ink); cursor: pointer; }
+  .cable a { color: var(--amber-ink); font-weight: 600; } .cable summary { width: fit-content; padding: 3px 0; color: var(--accent-ink); cursor: pointer; }
   .was { color: var(--amber-ink); font: 12px var(--mono); }
   .cmp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 12px 18px; font-size: 14px; border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
   .cmp .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; display: block; }

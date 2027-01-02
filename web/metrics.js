@@ -40,7 +40,7 @@ const MenzilMetrics = (function () {
       if (!a || !b || !a.ip || !b.ip) incomplete = true;
       else if (a.ip !== b.ip && at == null) at = i + 1;
     }
-    const state = family ? 'dual' : o.ip !== d.ip ? 'new_ip' :
+    const state = family ? 'cmp_dual' : o.ip !== d.ip ? 'new_ip' :
       at ? 'cmp_changed' : incomplete ? 'partial' : 'cmp_same';
     return { at, state, oldMs, newMs, noise: noise(o, d), oldHops: o.hops.length, newHops: d.hops.length, old: o };
   }

@@ -43,7 +43,7 @@ test('silent intermediate hop makes an otherwise matching route uncertain', () =
 });
 
 test('changes in family, destination and hop have separate labels', () => {
-  assert.equal(compare({ ...next, ip: '2001:db8::1' }, old).state, 'dual');
+  assert.equal(compare({ ...next, ip: '2001:db8::1' }, old).state, 'cmp_dual');
   assert.equal(compare({ ...next, ip: '192.0.2.3' }, old).state, 'new_ip');
   assert.equal(compare({ ...next, hops: [{ ip: '192.0.2.5' }, old.hops[1]] }, old).at, 1);
 });
@@ -52,4 +52,12 @@ test('a latency change is judged against the larger jitter, and never under 2 ms
   const trace = (id, avg, jitter) => ({ id, target: 'x.example', ip: '192.0.2.1', source: {}, hops: [{ hop: 1, ip: '192.0.2.1', avg, jitter }] });
   assert.equal(compare(trace('b', 314.5, 33.3), trace('a', 292.9, 4)).noise, 33.3);
   assert.equal(compare(trace('b', 10, 0.1), trace('a', 9)).noise, 2);
+});
+
+test('every comparison result has its own text in every language', () => {
+  const window = {};
+  new Function('window', require('node:fs').readFileSync(require('node:path').join(__dirname, '../web/i18n.js'), 'utf8'))(window);
+  for (const [lang, text] of Object.entries(window.MENZIL_STRINGS))
+    for (const state of ['cmp_dual', 'new_ip', 'cmp_changed', 'partial', 'cmp_same'])
+      assert.ok(text[state] && !/\{(?!n\})/.test(text[state]), lang + ' ' + state);
 });

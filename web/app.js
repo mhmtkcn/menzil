@@ -250,7 +250,7 @@
   /* ---------- the route in a few plain sentences ---------- */
   function story(d, lng) {
     var A = answered(d), L = A[A.length - 1], T = function (k, v) { return t(k, v, lng); };
-    if (!L) return [];
+    if (!L) return [T(d.cut ? 'sum_cut_none' : d.stopped ? 'sum_stopped_none' : 'sum_silent')];
     var lead = [], path = [], detail = [];
     var src = d.source.geo, dstH = d.hops.filter(function (h) { return h.ip === d.ip; })[0], out = [];
     var from = src ? place(src) : location.host;
@@ -681,7 +681,7 @@
     return esc(ms(c.oldMs) || '—') + ' → ' + esc(ms(c.newMs) || '—') + ' ms' + (dm == null ? '' :
       ' <span class="' + (same ? 'dim' : dm > 0 ? 'up' : 'down') + '">(' + (dm > 0 ? '+' : dm < 0 ? '−' : '') + ms(Math.abs(dm)) + (same ? ', ' + esc(t('cmp_noise')) : '') + ')</span>');
   }
-  function twoFamilies(c) { return c.state === 'dual' || c.state === 'new_ip'; }
+  function twoFamilies(c) { return c.state === 'cmp_dual' || c.state === 'new_ip'; }
   function changes(d, c) {   // everything that changed, in one place; only two different addresses get a card of their own
     if (!c) return '';
     var o = c.old, lines = ['<b>' + esc(t(c.state, { n: c.at })) + '</b> <span class="dim">' + esc(t('cmp_title', { when: localTime(o.time) })) + '</span>'];
@@ -857,7 +857,7 @@
       tiles.push('<div><div class="k">' + esc(t(key)) + '</div><div class="v">' + esc(value) + ' <small>' + esc(unit) + '</small></div>' + (hint ? '<div class="why">' + esc(t(hint, vars)) + '</div>' : '') + '</div>');
     }
     if (reached && lastH.avg != null) tile('th_avg', ms(lastH.avg), 'ms', lastH.loss == null ? '' : 'lost_pct', { pct: Math.round(lastH.loss) });
-    else tile('k_hops', d.hops.length, t('not_reached'));
+    else tile('k_hops', d.hops.length, d.stopped ? '' : t('not_reached'));
     if (eff && eff.extra != null && eff.direct >= 50) tile('extra', (eff.extra >= 0 ? '+' : '−') + ms(Math.abs(eff.extra)), 'ms', weak(MenzilMetrics.destination(d).geo) ? 'hint_extra_est' : 'hint_extra');
     if (reached && lastH.jitter != null) tile('jitter_label', ms(lastH.jitter), 'ms', 'hint_jitter');
     if (pts.length > 1) tile('mapped', Math.round(dist).toLocaleString(lang), 'km', 'hint_mapped');
@@ -1092,7 +1092,7 @@
   function setGo(on) { go.classList.toggle('stop', on); go.querySelector('span').textContent = t(on ? 'stop_watching' : 'trace'); go.querySelector('kbd').hidden = on; }
   function idle() { loading = false; results.classList.remove('stale'); liveN = 0; solving = false; setGo(false); if (!coolTimer) go.disabled = false; progress(false); }
 
-  var current = '';
+  var current = '', pressed = false;
   function start(target, fm, vs, auto) {
     if (go.disabled || coolTimer || active) return;
     var typed = target || '';
@@ -1113,7 +1113,7 @@
     var ctl = active = new AbortController(); startedAt = Date.now();
     besideResult = !!vs; setGo(true); setStatus(function () { return t('sending', { t: target }); }); progress(true);
     var typing = document.activeElement === host, landed = false;
-    if (fromChip || typing) go.focus({ preventScroll: true });   // the pressed suggestion is off while a trace runs, and stray keys must not change the address
+    pressed = !!(fromChip || typing); if (pressed) go.focus({ preventScroll: true });   // the pressed suggestion is off while a trace runs, and stray keys must not change the address
     if (asked) $('runstop').focus({ preventScroll: true });   // the pressed button is now disabled: wait on Stop, then go back to it
     function attempt(pw) {
       solving = false;
@@ -1202,6 +1202,7 @@
   $('livestop').addEventListener('click', function () { if (active) active.abort(); });
   $('runstop').addEventListener('click', function () { if (active && Date.now() - startedAt > 700) active.abort(); });
   host.addEventListener('keydown', function (e) { if (e.key === 'Enter' && active) e.preventDefault(); });   // nor is Enter in the field
+  go.addEventListener('keydown', function (e) { if (e.key === 'Enter' && active && (e.repeat || (pressed && !liveN))) e.preventDefault(); });   // or a second Enter, now that the button holds the focus: Space and a click still stop
   document.addEventListener('keydown', function (e) {
     if (e.key === '/' && $('lg').hidden && document.activeElement !== host && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); host.focus(); host.select(); }
   });
