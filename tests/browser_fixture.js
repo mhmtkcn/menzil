@@ -21,7 +21,9 @@
     if (url.startsWith('./api/lg?')) return Response.json({ collected: 1700000000,
       routes: [{ prefix: '192.0.2.0/24', as_path: [64500], communities: ['64500:7'] }] });
     if (url === 'api/info') return Response.json({ you: '192.0.2.4', ipv6: true, locations });
+    if (url === 'example.json') return Response.json({ target: 'example.net', ip: '192.0.2.9', source: { ip: '192.0.2.5', geo: geo('BR') }, hops: [{ hop: 1, ip: '192.0.2.9', avg: 9, geo: geo('US') }] });
     if (url === 'api/challenge') { challenges++; return Response.json({ bits: 0, challenge: 'fixture' }); }
+    if (url === 'api/r/zzzzzzzzzz') return Response.json({ code: 'no_result' }, { status: 404 });
     if (url.startsWith('api/r/')) return Response.json(saved.get(url.slice(6)));
     const q = new URL(url, location.href).searchParams;
     if (q.get('host') === 'typo') return Response.json({ code: 'bad_host', error: 'bad' }, { status: 400 });
@@ -51,16 +53,30 @@
     try {
       await wait(100);
       assert(challenges === 0, 'idle browser work');
+      assert(node('map').querySelector('.pin.dst') && node('excap').textContent.includes('example.net'), 'example map');
       node('host').value = 'https://example.com/test?q=secret';
       node('go').click(); await wait(150);
       assert(node('results').classList.contains('live') && node('map').querySelector('.pin'), 'live map');
+      const stop = node('livestop').getBoundingClientRect();
+      assert(stop.height > 0 && node('livetext').textContent.includes('1 hop'), 'progress and Stop stay with the map');
       assert(!node('tbody').children.length, 'no table rebuild while streaming');
       await wait(400);
       assert(node('tbody').children.length === 3, 'completed hops');
       assert(node('tbody').textContent.includes('🇺🇸'), 'per-hop flag');
+      assert(!node('tbody').querySelector('.loss-bad'), 'harmless loss is not red');
+      assert(node('probes').textContent.includes('3') && node('story').querySelector('.tgt').textContent === 'example.com', 'target and probes');
       assert(node('story').textContent.includes('intermediate hops'), 'intermediate replies');
       assert(challenges === 1, 'one challenge per trace');
       assert(!node('txt').textContent, 'lazy report');
+      history.back(); await wait(150);
+      assert(node('results').classList.contains('example') && !location.search, 'Back to the start page');
+      history.forward(); await wait(150);
+      assert(node('tbody').children.length === 3 && location.search === '?r=aaaaaaaaaa' && count === 1, 'Forward without new probes');
+      history.replaceState(null, '', '?r=zzzzzzzzzz'); history.pushState(null, '', '?r=aaaaaaaaaa');
+      history.back(); await wait(100);
+      assert(node('results').classList.contains('example'), 'an expired trace does not show another one');
+      history.forward(); await wait(150);
+      assert(node('tbody').children.length === 3, 'saved trace reopens');
       node('report').open = true; await wait(50);
       assert(node('txt').textContent.includes('example.com'), 'report on demand');
       node('report').open = false;
@@ -85,10 +101,11 @@
         node('lang').value = lang;
         node('lang').dispatchEvent(new Event('change'));
         assert(node('borders').innerText.includes('BR'), lang);
+        if (lang !== 'en') assert(/\d,\d/.test(node('summary').innerText), 'decimal comma ' + lang);
         assert(document.documentElement.scrollWidth <= innerWidth + 1, 'overflow ' + lang);
       }
       document.querySelector('.traceme').click(); await wait(150);
-      assert(node('machine').hidden && !location.search, 'privacy');
+      assert(node('machine').hidden && !location.search && !document.title.includes('192.0.2.4'), 'privacy');
       assert(!localStorage.getItem('menzil-history:/').includes('192.0.2.4'), 'local history');
       node('lg-mode').click();
       node('lg-target').value = '192.0.2.0/24';
