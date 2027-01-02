@@ -82,7 +82,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 2px 0; font-size: 13px; color: var(--dim); }
   .chip { font: 13px var(--mono); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
-  .chipclear { min-height: 28px; padding: 4px 6px; border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; } .chipclear:hover { text-decoration: underline; } .chipclear + span { margin-left: 6px; }
+  .chipclear { min-height: 28px; padding: 4px 6px; border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; } .chipclear:hover { text-decoration: underline; }
   .nb { white-space: nowrap; }
   .chip.recent::before { content: "↻"; margin-right: .5em; color: var(--dim); }
 
@@ -104,6 +104,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .results.stale :is(.leaflet-tile-pane, .leaflet-overlay-pane, .leaflet-marker-pane) { opacity: .45; }   /* the text stays readable */
   .maplegend .livenote { display: none; color: var(--ink); font-weight: 600; } .results.live .livenote { display: inline-flex; }
   .leaflet-popup-content hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+  #story, #mapcard { scroll-margin-top: 12px; } #hops-h { scroll-margin-top: 28px; }
   .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 16px 0 40px; }
   .details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
@@ -149,13 +150,14 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     .results.live .livelist { max-height: 520px; overflow-y: auto; border-left: 1px solid var(--line); }
   }
   #map { height: 520px; background: var(--sea); }  /* matches the restyled ocean, so a zoomed-out world has no grey bands */
-  .maplegend { position: absolute; z-index: 500; left: 12px; bottom: 12px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; color: var(--muted); }
+  .maplegend { position: absolute; z-index: 500; left: 12px; bottom: 12px; max-width: calc(100% - 24px); display: flex; gap: 4px 10px; flex-wrap: wrap; font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; color: var(--muted); }
   .maplegend span { display: inline-flex; align-items: center; gap: 5px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
   .pin { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: var(--accent); color: var(--on-fill); font: 700 12px system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap; width: max-content; transform: translate(-50%, -50%); }
   .pin.src { background: var(--ok-fill); } .pin.dst { background: var(--warn); } .pin.both, .pin.both.weak { background: linear-gradient(90deg, var(--ok-fill) 50%, var(--warn) 50%); }
   .pin.weak { background: var(--panel); color: var(--accent); border: 2px dashed var(--accent); } .pin.dst.weak { color: var(--warn-ink); border-color: var(--warn); } .pin.both.weak { color: var(--on-fill); border-color: #fff; }
+  .pin.mix { background: linear-gradient(var(--accent), var(--accent)) padding-box, var(--panel); border: 2px dashed var(--accent); }   /* some hops here are sure, others a guess */
   /* fractional zoom leaves hairlines between tiles: overlap them by half a pixel */
   .leaflet-container img.leaflet-tile { width: 256.5px !important; height: 256.5px !important; mix-blend-mode: normal; }
   .tiles-light { filter: saturate(.35) brightness(1.04) contrast(.92); }
@@ -187,7 +189,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .ip { font: 13px var(--mono); display: inline-flex; align-items: center; gap: 4px; }
   .cp { min-width: 24px; min-height: 24px; margin: -3px 0; border: 0; background: none; color: var(--dim); cursor: pointer; padding: 2px 4px; border-radius: 5px; font-size: 12px; opacity: 0; transition: opacity .15s; }
   tr:hover .cp, .myip .cp, .cp:focus { opacity: 1; } .cp:hover { color: var(--accent); background: var(--accent-soft); }
-  .name { color: var(--muted); font: 12px var(--mono); word-break: break-all; }
+  .name { color: var(--muted); font: 12px var(--mono); overflow-wrap: anywhere; }
   .loc { font-weight: 500; margin-right: 6px; } .loc + .m { margin-left: 0; }
   .why { color: var(--dim); font-size: 12px; margin-top: 2px; }
   .loss-bad { color: var(--warn-ink); font-weight: 700; } .dim { color: var(--dim); }
@@ -196,6 +198,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .latbar { width: 90px; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; flex: none; }
   .latbar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
   .m { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+  .leaflet-popup .m { margin-left: 0; }
   .m-exchange, .m-router, .m-measured, .m-server { background: rgba(22,163,74,.13); color: var(--ok-ink); }
   .m-estimated { background: rgba(217,119,6,.14); color: var(--amber-ink); }
   .m-registered { background: var(--panel2); color: var(--muted); }
@@ -227,9 +230,10 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     .exportmenu .menu { top: 50px; }
   }
   @media (max-width: 640px) {
-    .brand span { display: none; }
+    .brand span { display: none; } .bar { gap: 8px; }
     .mapbox:has(.leaflet-popup) :is(.leaflet-control-zoom, .whole, .maplegend) { visibility: hidden; }   /* the popup needs the room */
     .toolbar { position: relative; } .exportmenu { position: static; } .exportmenu .menu { left: 0; max-width: 100%; }
+    .toolbar { display: grid; grid-template-columns: 1fr 1fr; } .toolbar .spacer { display: none; } .toolbar > .iconbtn, .toolbar summary { width: 100%; justify-content: center; } #dual, .runnote { grid-column: 1 / -1; }
     details.report summary { flex-wrap: wrap; gap: 2px 10px; } details.report summary .hint { flex-basis: 100%; }
   }
   .skip { position: fixed; left: 12px; top: -80px; z-index: 3000; } .skip:focus { top: 12px; }
@@ -272,7 +276,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   @media (max-width: 900px) { .how { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 999px) { .latbar { display: none; } .hops th, .hops td { padding-left: 6px; padding-right: 6px; } .hops thead th { white-space: normal; } }   /* every column fits on a tablet */
   @media (max-width: 359px) {
-    .bar { gap: 8px; } .bar .iconbtn { min-width: 44px; justify-content: center; }
+    .bar .iconbtn { min-width: 44px; justify-content: center; }
     .bar .iconbtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
   @media (max-width: 640px) { #map { height: 360px; } .latbar { display: none; } .go kbd, .slash { display: none !important; } .search #host { font-size: 16px; min-height: 44px; } .cp { opacity: 1; } }
@@ -288,7 +292,8 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     .results:not(.live):not(.example) .latbar, #tohops { display: none; }
     .results:not(.live):not(.example) th:nth-child(3) { width: 30%; } .results:not(.live):not(.example) th:nth-child(4) { width: 15%; }
   }
-  .langsel { appearance: none; -webkit-appearance: none; padding: 0 12px; cursor: pointer; font-family: var(--mono); }
+  .langwrap { position: relative; display: inline-flex; } .langwrap .caret { position: absolute; right: 9px; top: 50%; width: 12px; height: 12px; margin-top: -6px; stroke: var(--muted); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .langsel { appearance: none; -webkit-appearance: none; padding: 0 26px 0 12px; cursor: pointer; font-family: var(--mono); }
   .fam { display: flex; flex: none; align-self: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .fam label { display: inline-flex; align-items: center; justify-content: center; position: relative; color: var(--muted); font: 600 12px var(--mono); padding: 7px 10px; cursor: pointer; }
   .fam label + label { border-left: 1px solid var(--line); }
@@ -341,13 +346,13 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .story .more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 32px; } .story .more p { font-size: 14px; color: var(--muted); margin-top: 8px; }
   .story p { margin: 4px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 80ch; }
   .ixnote { color: var(--ok-ink); font-size: 12px; margin-top: 2px; }
-  .jump { color: var(--amber); font-size: 12px; margin-top: 2px; }
+  .jump { color: var(--amber-ink); font-size: 12px; margin-top: 2px; }
   .cable { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .cable a { color: var(--amber); font-weight: 600; }
-  .was { color: var(--amber); font: 12px var(--mono); }
+  .cable a { color: var(--amber-ink); font-weight: 600; } .cable summary { width: max-content; padding: 3px 0; color: var(--accent-ink); cursor: pointer; }
+  .was { color: var(--amber-ink); font: 12px var(--mono); }
   .cmp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 12px 18px; font-size: 14px; border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
   .cmp .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; display: block; }
-  .cmp .up { color: var(--warn-ink); } .cmp .down { color: var(--ok-ink); }
+  .up { color: var(--warn-ink); } .down { color: var(--ok-ink); }
   .cmp .head { font-weight: 600; flex-basis: 100%; display: flex; gap: 12px; flex-wrap: wrap; }
   .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
   .tools + .tools { margin-top: 12px; }
@@ -388,9 +393,9 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   <header class="bar">
     <div class="brand"><a href="./"><b>Menzil</b></a><span> · <span data-t="brand">visual traceroute</span></span></div>
     <div class="spacer"></div>
-    <select class="iconbtn langsel" id="lang" aria-label="Language" data-t-aria="lang_aria">
+    <span class="langwrap"><select class="iconbtn langsel" id="lang" aria-label="Language" data-t-aria="lang_aria">
       <option value="en">EN</option><option value="tr">TR</option><option value="es">ES</option><option value="pt">PT</option>
-    </select>
+    </select><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></span>
     <a class="iconbtn" href="https://github.com/mhmtkcn/menzil" rel="noopener"><svg viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg><span data-t="source">Source</span></a>
     <button class="iconbtn" id="theme" type="button" aria-label="Theme: switch light or dark mode" data-t-aria="theme_aria"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span data-t="theme">Theme</span></button>
   </header>
@@ -405,9 +410,9 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     <span class="eyebrow"><i></i><span id="live">Live from this server</span></span>
     <h1 data-t-html="h1">See where your packets <span>actually go</span>.</h1>
     <p class="sub" id="sub">Type a hostname or IP. We run <code>mtr</code> from this server and put every hop on the map, located by router names, internet exchange records and the speed of light. The trace starts at our server, not at your computer.</p>
-    <form class="search" id="f" autocomplete="off">
+    <form class="search" id="f" autocomplete="off" novalidate>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="host" name="host" placeholder="example.com or 8.8.8.8" data-t-ph="placeholder" aria-label="Hostname or IP address" data-t-aria="host_aria" maxlength="8192" required spellcheck="false" autocapitalize="off" autocorrect="off" aria-keyshortcuts="/">
+      <input id="host" name="host" placeholder="example.com or 8.8.8.8" data-t-ph="placeholder" aria-label="Hostname or IP address" data-t-aria="host_aria" maxlength="8192" aria-required="true" spellcheck="false" autocapitalize="off" autocorrect="off" aria-keyshortcuts="/">
       <kbd class="slash" aria-hidden="true">/</kbd>
       <div class="fam" id="fam" role="radiogroup" aria-label="IP version" data-t-aria="fam_aria" hidden>
         <label><input type="radio" name="fam" value="" checked><span data-t="auto">Auto</span></label><label><input type="radio" name="fam" value="4">IPv4</label><label><input type="radio" name="fam" value="6">IPv6</label>
@@ -439,8 +444,8 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
       </details>
       <button class="iconbtn" type="button" id="tohops" data-t="jump_hops">Hop table ↓</button>
       <div class="spacer"></div>
-      <button class="iconbtn" type="button" id="dual" data-act="dual" hidden></button>
       <button class="iconbtn" type="button" data-act="again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span data-t="again">Run again</span></button>
+      <button class="iconbtn" type="button" id="dual" data-act="dual" hidden></button>
       <div class="runnote" id="runnote" tabindex="-1" hidden><span id="runtext"></span><button class="iconbtn" id="runstop" type="button" data-t="stop_watching" hidden>Stop watching</button></div>
     </div>
 

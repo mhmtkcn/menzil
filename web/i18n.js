@@ -5,6 +5,10 @@ window.MENZIL_STRINGS = {
   en: {
     clear_recent: "Clear",
     clear_recent_aria: "Clear recent targets",
+    cmp_noise: "within normal variation", cable_more: "Details and other options",
+    e_cut: "The connection dropped before the trace to {t} finished. These are the hops found so far; run it again for the full route.",
+    sum_cut: "The connection dropped after hop {n} ({ms} ms from {from}), so this trace may be incomplete.",
+    sum_cut_end: "The connection dropped before this trace finished, so packet loss and some locations may be missing.",
     tm_none: "The earlier trace could not be loaded, so its changes are not shown.",
     jitter_short: "Jitter",
     cable_gap: "the way to or from its landing points is not known",
@@ -157,11 +161,15 @@ window.MENZIL_STRINGS = {
     e_limit_target: 'That network has been traced a lot in the last hour. Please try again later.',
     e_limit_server: 'This server has run its hourly share of traces. Please try again later.',
     e_busy: 'The server is busy running other traces. Try again in a few seconds.', e_trace_failed: "The trace to {t} could not be completed. Try again in a moment.",
-    e_no_result: 'That saved trace does not exist or has expired. Ask for a new link, or trace the host again.', e_unexpected: 'Unexpected response from the server.', e_unreachable: "Could not reach the trace service. Check your connection and try again."
+    e_no_result: 'That saved trace does not exist or has expired. Ask for a new link, or trace the host again.', e_unexpected: 'Unexpected response from the server. Try again in a moment.', e_unreachable: "Could not reach the trace service. Check your connection and try again."
   },
   tr: {
     clear_recent: "Temizle",
     clear_recent_aria: "Son aramaları temizle",
+    cmp_noise: "normal dalgalanma içinde", cable_more: "Ayrıntılar ve diğer olasılıklar",
+    e_cut: "{t} izlemesi bitmeden bağlantı koptu. Şimdiye kadar bulunan atlamalar gösteriliyor; tüm rota için yeniden izleyin.",
+    sum_cut: "Bağlantı {n}. atlamadan sonra koptu ({from} konumundan {ms} ms), bu yüzden bu izleme eksik olabilir.",
+    sum_cut_end: "Bu izleme bitmeden bağlantı koptu; paket kaybı ve bazı konumlar eksik olabilir.",
     tm_none: "Önceki izleme yüklenemediği için değişiklikler gösterilemiyor.",
     jitter_short: "Değişim",
     cable_gap: "kablonun kıyı noktalarına giden veya oradan gelen yol bilinmiyor",
@@ -313,11 +321,15 @@ window.MENZIL_STRINGS = {
     e_limit_target: 'Bu ağ son bir saatte çok sık izlendi. Lütfen daha sonra tekrar deneyin.',
     e_limit_server: 'Bu sunucu saatlik izleme sınırına ulaştı. Lütfen daha sonra tekrar deneyin.',
     e_busy: 'Sunucu şu anda başka izlemeler yapıyor. Birkaç saniye sonra tekrar deneyin.', e_trace_failed: "{t} izlemesi tamamlanamadı. Birazdan yeniden deneyin.",
-    e_no_result: 'Bu kayıtlı izleme yok veya süresi dolmuş. Yeni bir bağlantı isteyin veya hedefi yeniden izleyin.', e_unexpected: 'Sunucudan beklenmeyen bir yanıt geldi.', e_unreachable: "İzleme hizmetine ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin."
+    e_no_result: 'Bu kayıtlı izleme yok veya süresi dolmuş. Yeni bir bağlantı isteyin veya hedefi yeniden izleyin.', e_unexpected: 'Sunucudan beklenmeyen bir yanıt geldi. Birazdan yeniden deneyin.', e_unreachable: "İzleme hizmetine ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin."
   },
   es: {
     clear_recent: "Borrar",
     clear_recent_aria: "Borrar destinos recientes",
+    cmp_noise: "dentro de la variación normal", cable_more: "Detalles y otras opciones",
+    e_cut: "La conexión se cortó antes de que terminara el rastreo hacia {t}. Estos son los saltos encontrados hasta ahora; vuelve a rastrear para ver la ruta completa.",
+    sum_cut: "La conexión se cortó después del salto {n} (a {ms} ms de {from}), así que este rastreo puede estar incompleto.",
+    sum_cut_end: "La conexión se cortó antes de que terminara este rastreo, así que pueden faltar la pérdida de paquetes y algunas ubicaciones.",
     tm_none: "No se pudo cargar el rastreo anterior, así que no se muestran los cambios.",
     jitter_short: "Variación",
     cable_gap: "no se sabe cómo llega el tráfico a sus puntos de amarre o sale de ellos",
@@ -470,11 +482,15 @@ window.MENZIL_STRINGS = {
     e_limit_target: 'Esa red se ha rastreado mucho en la última hora. Inténtalo más tarde.',
     e_limit_server: 'Este servidor alcanzó su límite de rastreos por hora. Inténtalo más tarde.',
     e_busy: 'El servidor está ocupado con otros rastreos. Inténtalo en unos segundos.', e_trace_failed: "No se pudo completar el rastreo hacia {t}. Inténtalo de nuevo en un momento.",
-    e_no_result: 'Ese rastreo guardado no existe o ya expiró. Pide un enlace nuevo o vuelve a rastrear el destino.', e_unexpected: 'Respuesta inesperada del servidor.', e_unreachable: "No se pudo conectar con el servicio de rastreo. Revisa tu conexión e inténtalo de nuevo."
+    e_no_result: 'Ese rastreo guardado no existe o ya expiró. Pide un enlace nuevo o vuelve a rastrear el destino.', e_unexpected: 'Respuesta inesperada del servidor. Inténtalo de nuevo en un momento.', e_unreachable: "No se pudo conectar con el servicio de rastreo. Revisa tu conexión e inténtalo de nuevo."
   },
   pt: {
     clear_recent: "Limpar",
     clear_recent_aria: "Limpar destinos recentes",
+    cmp_noise: "dentro da variação normal", cable_more: "Detalhes e outras opções",
+    e_cut: "A conexão caiu antes de o rastreamento para {t} terminar. Estes são os saltos encontrados até agora; rastreie de novo para ver a rota inteira.",
+    sum_cut: "A conexão caiu após o salto {n} (a {ms} ms de {from}), então este rastreamento pode estar incompleto.",
+    sum_cut_end: "A conexão caiu antes de este rastreamento terminar, então a perda de pacotes e alguns locais podem estar faltando.",
     tm_none: "Não foi possível carregar o rastreamento anterior, por isso as mudanças não aparecem.",
     jitter_short: "Variação",
     cable_gap: "não se sabe como o tráfego chega aos pontos de ancoragem ou sai deles",
@@ -627,6 +643,6 @@ window.MENZIL_STRINGS = {
     e_limit_target: 'Essa rede foi rastreada muitas vezes na última hora. Tente mais tarde.',
     e_limit_server: 'Este servidor atingiu o limite de rastreamentos por hora. Tente mais tarde.',
     e_busy: 'O servidor está ocupado com outros rastreamentos. Tente em alguns segundos.', e_trace_failed: "Não foi possível concluir o rastreamento para {t}. Tente de novo em instantes.",
-    e_no_result: 'Esse rastreamento salvo não existe ou expirou. Peça um novo link ou rastreie o destino de novo.', e_unexpected: 'Resposta inesperada do servidor.', e_unreachable: "Não foi possível conectar ao serviço de rastreamento. Verifique sua conexão e tente de novo."
+    e_no_result: 'Esse rastreamento salvo não existe ou expirou. Peça um novo link ou rastreie o destino de novo.', e_unexpected: 'Resposta inesperada do servidor. Tente de novo em instantes.', e_unreachable: "Não foi possível conectar ao serviço de rastreamento. Verifique sua conexão e tente de novo."
   }
 };

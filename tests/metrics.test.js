@@ -47,3 +47,9 @@ test('changes in family, destination and hop have separate labels', () => {
   assert.equal(compare({ ...next, ip: '192.0.2.3' }, old).state, 'new_ip');
   assert.equal(compare({ ...next, hops: [{ ip: '192.0.2.5' }, old.hops[1]] }, old).at, 1);
 });
+
+test('a latency change is judged against the larger jitter, and never under 2 ms', () => {
+  const trace = (id, avg, jitter) => ({ id, target: 'x.example', ip: '192.0.2.1', source: {}, hops: [{ hop: 1, ip: '192.0.2.1', avg, jitter }] });
+  assert.equal(compare(trace('b', 314.5, 33.3), trace('a', 292.9, 4)).noise, 33.3);
+  assert.equal(compare(trace('b', 10, 0.1), trace('a', 9)).noise, 2);
+});

@@ -42,5 +42,5 @@ location ^~ /mtr/api {
 }
 location @menzilbusy {
     default_type application/json;
-    return 429 '{"error": "Too many traces. Please wait a minute and try again."}';
+    return 429 '{"code": "limit_you", "retry": 15, "error": "Too many requests. Please wait a few seconds and try again."}';
 }

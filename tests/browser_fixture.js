@@ -35,6 +35,14 @@
         c.enqueue(line({ type: 'hops', hops: [{ hop: 1, ip: '192.0.2.3', geo: geo('US'), loss: 0, avg: 80, best: 79, worst: 81 }] }));
       } }), { headers: { 'Content-Type': 'application/x-ndjson' } });
     }
+    if (q.get('host') === 'cut.example') {   // the connection ends after one hop
+      const line = obj => new TextEncoder().encode(JSON.stringify(obj) + '\n');
+      return new Response(new ReadableStream({ start(c) {
+        c.enqueue(line({ type: 'start', target: 'cut.example', ip: '192.0.2.8', source: { ip: '192.0.2.5', geo: geo('BR') } }));
+        c.enqueue(line({ type: 'hops', hops: [{ hop: 1, ip: '192.0.2.3', name: 'edge-1.example.net', geo: geo('US'), loss: 0, avg: 80, best: 79, worst: 81 }] }));
+        setTimeout(() => c.close(), 50);
+      } }), { headers: { 'Content-Type': 'application/x-ndjson' } });
+    }
     if (q.get('host') === 'proxy.example') return new Response('<html>', { status: 200 });
     if (q.get('host') === 'offline.example') throw new TypeError('Failed to fetch');
     if (q.get('host') === 'typo') return Response.json({ code: 'bad_host', error: 'bad' }, { status: 400 });
@@ -68,14 +76,18 @@
       await wait(100);
       assert(challenges === 0, 'idle browser work');
       assert(node('map').querySelector('.pin.dst') && node('excap').textContent.includes('example.net'), 'example map');
+      node('go').click();
+      assert(/^Enter a hostname/.test(node('status').textContent), 'an empty field gets the page\'s own message');
       node('host').value = 'https://example.com/test?q=secret';
-      node('go').click(); await wait(150);
+      node('host').focus(); node('go').click(); await wait(150);
+      assert(document.activeElement === node('go'), 'stray keys cannot change the address during a trace');
       assert(node('results').classList.contains('live') && node('map').querySelector('.pin'), 'live map');
       const stop = node('livestop').getBoundingClientRect();
       assert(stop.height > 0 && node('livetext').textContent.includes('1 hop'), 'progress and Stop stay with the map');
       assert(!node('tbody').children.length, 'no table rebuild while streaming');
       await wait(400);
       assert(node('tbody').children.length === 3, 'completed hops');
+      assert(document.activeElement === node('story'), 'focus moves on to the result');
       assert(node('tbody').textContent.includes('🇺🇸'), 'per-hop flag');
       assert(!node('tbody').querySelector('.loss-bad'), 'harmless loss is not red');
       assert(node('probes').textContent.includes('3') && node('story').querySelector('.tgt').textContent === 'example.com', 'target and probes');
@@ -117,6 +129,11 @@
       assert(!location.search && document.querySelector('[data-act=link]').hidden, 'a stopped trace has no link');
       history.back(); await wait(150);
       assert(location.href === before, 'Back returns to the earlier result');
+      node('host').value = 'cut.example'; node('go').click(); await wait(250);
+      assert(node('tbody').children.length === 2 && /connection dropped/.test(node('story').textContent) && /connection dropped/.test(node('status').textContent), 'a lost connection keeps the hops found');
+      assert(node('tbody').querySelector('.name wbr') && node('tbody').querySelector('.name').textContent === 'edge-1.example.net', 'router names break at dots');
+      history.back(); await wait(150);
+      assert(location.href === before, 'Back after a lost connection');
       assert(node('map').querySelector('.pin') && node('whole').hidden, 'the page moving the map is not the visitor leaving the route');
       // CI runs on a fast clock that may skip animation frames, so the map moves at once until the popup position is checked.
       const media = window.matchMedia, pan = L.Map.prototype.panBy;
@@ -137,6 +154,13 @@
       const close = popup().querySelector('.leaflet-popup-close-button');
       close.focus(); close.click();
       assert(document.activeElement.classList.contains('leaflet-marker-icon'), 'closing a popup leads back to its pin');
+      const mapPin = document.activeElement;
+      mapPin.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(50);
+      assert(popup().contains(document.activeElement), 'a pin opened from the keyboard leads into its popup');
+      const zoom = document.querySelector('.leaflet-control-zoom'), zb = zoom.getBoundingClientRect(), pb = popup().getBoundingClientRect();
+      assert(getComputedStyle(zoom).visibility === 'hidden' || pb.left >= zb.right || pb.top >= zb.bottom, 'the zoom buttons do not cover the popup');
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(50);
+      assert(document.activeElement === mapPin, 'Escape leads back to the pin');
       window.matchMedia = media; L.Map.prototype.panBy = pan;
       await wait(300);
       pick.click(); await wait(700);
@@ -183,17 +207,18 @@
       node('play').click(); await wait(200);
       assert(location.search === '?r=aaaaaaaaaa', 'first frame');
       await wait(3400);
-      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 7, 'replay');
+      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 8, 'replay');
       assert(node('changes').children.length > 0 && !/⇒/.test(node('changes').textContent), 'each change has its own line');
       assert(node('mapcard').nextElementSibling === node('machine'), 'Time Machine sits with the map');
-      assert(!node('cmp').hidden && !node('cmp').textContent.includes('Path') && node('cmp').textContent.includes('Avg latency'), 'the comparison does not repeat Time Machine');
+      assert(node('cmp').hidden && node('changes').textContent.includes('Avg latency'), 'one place says what changed');
+      assert(/within normal variation/.test(node('changes').textContent) && !node('changes').querySelector('.up, .down'), 'a change within the jitter is not coloured');
       let copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: x => { copied = x; return Promise.resolve(); } } });
       document.querySelector('[data-act=link]').click(); await wait(20);
       assert(/r=aaaaaaaaab&vs=aaaaaaaaaa$/.test(copied), 'the copied link keeps the comparison');
       const replayed = history.state;
       history.replaceState({ n: replayed.n }, '', '?lang=en&r=aaaaaaaaab'); history.pushState({ n: replayed.n + 1 }, '', '?r=zzzzzzzzzz');
       history.back(); await wait(250);
-      assert(location.search.includes('vs=aaaaaaaaaa') && node('changes').textContent && !node('cmp').hidden, 'opening a later trace shows what changed');
+      assert(location.search.includes('vs=aaaaaaaaaa') && /Avg latency/.test(node('changes').textContent), 'opening a later trace shows what changed');
       assert(location.search.includes('lang=en'), 'the link keeps its language');
       history.replaceState(history.state, '', location.search.replace(/&?lang=en/, ''));
       node('clearHistory').click();

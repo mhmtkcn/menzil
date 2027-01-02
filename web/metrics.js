@@ -15,6 +15,9 @@ const MenzilMetrics = (function () {
     return 12742 * Math.asin(Math.sqrt(Math.min(1, h)));
   }
 
+  /* How far the average may move without meaning anything: the larger jitter of the two traces, and never under 2 ms. */
+  function noise(a, b) { return Math.max(2, destination(a).jitter || 0, destination(b).jitter || 0); }
+
   function destination(d) {
     return d.hops.find(h => h.ip && h.ip === d.ip) || {};
   }
@@ -39,7 +42,7 @@ const MenzilMetrics = (function () {
     }
     const state = family ? 'dual' : o.ip !== d.ip ? 'new_ip' :
       at ? 'cmp_changed' : incomplete ? 'partial' : 'cmp_same';
-    return { at, state, oldMs, newMs, oldHops: o.hops.length, newHops: d.hops.length, old: o };
+    return { at, state, oldMs, newMs, noise: noise(o, d), oldHops: o.hops.length, newHops: d.hops.length, old: o };
   }
 
   return { target, km, destination, efficiency, compare };

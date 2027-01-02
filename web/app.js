@@ -211,7 +211,7 @@
   function jumpText(j, lng) { return t('jump_' + j.kind, { ms: j.ms, n: j.n, km: j.km == null ? '' : j.km.toLocaleString(lng || lang) }, lng); }
   var CABLE_URL = 'https://www.submarinecablemap.com/submarine-cable/';
   var farCables = new WeakSet();   // guesses whose landing points are far from the places the trace shows
-  function cableText(c, lng, html) {   // "Possibly via SAT-3 (Sesimbra, Portugal ↔ Melkbosstrand, South Africa) · Liquid ... is an owner · or WACS, ACE"
+  function cableText(c, lng, html, split) {   // "Possibly via SAT-3 (Sesimbra, Portugal ↔ Melkbosstrand, South Africa) · Liquid ... is an owner · or WACS, ACE"
     var g = c.guesses[0], e = html ? esc : function (x) { return x; };
     var legs = (g.via || [g]).map(function (v) {
       var nm = html ? '<a href="' + esc(CABLE_URL + v.id) + '" target="_blank" rel="noopener">' + esc(v.name) + '</a>' : v.name;
@@ -223,7 +223,7 @@
     if (c.guesses.length > 1) parts.push(e(t('cable_or', { names: c.guesses.slice(1).map(function (x) { return x.name; }).join(', ') }, lng)));
     if (c.land) parts.push(e(t('cable_land', null, lng)));
     if (farCables.has(c)) parts.push(e(t('cable_gap', null, lng)));
-    return parts.join(' · ');
+    return split ? [parts[0], parts.slice(1).join(' · ')] : parts.join(' · ');
   }
   function netPath(d) {   // networks and internet exchanges in the order the packets cross them: [{as} | {ix, city}]
     var out = [], all = [{ as: d.source.geo && d.source.geo.as }].concat(d.hops.map(function (h) { return h.ix ? { ix: h.ix.name, city: h.ix.city } : { as: h.as || h.asn }; }));
@@ -255,7 +255,7 @@
     var src = d.source.geo, dstH = d.hops.filter(function (h) { return h.ip === d.ip; })[0], out = [];
     var from = src ? place(src) : location.host;
     var to = dstH && dstH.geo && place(dstH.geo);
-    if (d.stopped) lead.push(dstH ? T('sum_stopped_end') : T('sum_stopped', { from: from, n: L.hop, ms: ms(L.avg, lng) }));
+    if (d.stopped) lead.push(dstH ? T(d.cut ? 'sum_cut_end' : 'sum_stopped_end') : T(d.cut ? 'sum_cut' : 'sum_stopped', { from: from, n: L.hop, ms: ms(L.avg, lng) }));
     var unsure = dstH && to && weak(dstH.geo);
     if (unsure) lead.push(T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg, lng) }), T(dstH.geo.method === 'registered' ? 'dst_reg' : 'dst_est', { to: to }));
     else if (dstH) lead.push(to && to !== from ? T('sum_route', { from: from, to: to, target: d.target, ms: ms(dstH.avg, lng) }) : T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg, lng) }));
@@ -385,6 +385,7 @@
       scrollWheelZoom: false, dragging: !matchMedia('(pointer: coarse)').matches }).setView([15, -60], 2);
     map.on('popupopen', function (e) { var x = e.popup.getElement().querySelector('.leaflet-popup-close-button'); if (x) x.setAttribute('aria-label', t('close_popup')); });
     map.on('dragstart zoomstart', function () { if (!fitting) offRoute(); });
+    map.on('autopanstart', function () { if (!fitting) map.once('moveend', function () { if (cutOff()) offRoute(); }); });   // making room for a popup can push pins out
     /* The map must not trap the page: a plain wheel or one finger scrolls past it, Ctrl/⌘ + wheel or two fingers move the map. */
     $('map').addEventListener('wheel', function (e) {
       if (e.ctrlKey || e.metaKey) { map.scrollWheelZoom.enable(); return; }
@@ -407,6 +408,10 @@
   var fitting = false;
   function settle(move) { fitting = true; try { move(); } finally { fitting = false; } $('whole').hidden = true; }   // the page, not the visitor, is moving the map: at once, so no later event looks like the visitor's
   function fitPoints(pts) { if (pts.length > 1) fitRoute(L.latLngBounds(pts)); else if (pts.length) settle(function () { map.setView(pts[0], 5, { animate: false }); }); }
+  function cutOff() {
+    var size = map.getSize();
+    return !!pinGroups && pinGroups.list.some(function (g) { var p = map.latLngToContainerPoint([g.lat, g.lon]); return p.x < 14 || p.y < 14 || p.x > size.x - 14 || p.y > size.y - 14; });
+  }
   function offRoute() { $('whole').hidden = !!last && last.type === 'start'; }   // the view has left the route: offer the way back
   function fitRoute(bounds) {   // as close as the pins and the legend allow, and never so far out that the world repeats
     var size = map.getSize(), side = Math.min(70, size.x * .12), foot = size.x < 600 ? 95 : 65;   // the legend wraps on phones
@@ -431,8 +436,11 @@
   }
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || openHop == null || $('export').open) return;
-    var row = document.querySelector('#tbody tr.picked button.hopnum'), inMap = $('map').contains(document.activeElement);
-    map.closePopup(); if (inMap && row) row.focus({ preventScroll: true });
+    var inMap = $('map').contains(document.activeElement), pin = markersByHop[openHop], row = picked != null && hopButton(picked);
+    map.closePopup(); if (!inMap) return;
+    if (!row) { if (pin) pin.getElement().focus({ preventScroll: true }); return; }   // back to whatever opened the popup
+    row.focus({ preventScroll: true });
+    var at = row.getBoundingClientRect(); if (at.top < 0 || at.bottom > innerHeight) scrollTo(row, 'center');
   });
   $('whole').addEventListener('click', function () { $('map').focus({ preventScroll: true }); this.hidden = true; map.closePopup(); fitPoints(drawMap.pts || []); });
   function hopButton(hop) { return document.querySelector('#tbody tr[data-hop="' + hop + '"] button.hopnum'); }
@@ -468,7 +476,7 @@
     markersByHop = {}; pins = [];
     clusterPins().forEach(function (c) {
       var isSrc = c.items.some(function (n) { return n.src; }), isDst = c.items.some(function (n) { return n.ip === pinGroups.target; });
-      var kind = isSrc && isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'both weak' : 'both') : isSrc ? 'src' : isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'dst weak' : 'dst') : c.items.every(function (n) { return weak(n.geo); }) ? 'weak' : 'hop';
+      var kind = isSrc && isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'both weak' : 'both') : isSrc ? 'src' : isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'dst weak' : 'dst') : c.items.every(function (n) { return weak(n.geo); }) ? 'weak' : c.items.some(function (n) { return weak(n.geo); }) ? 'mix' : 'hop';
       var icon = L.divIcon({ className: '', html: '<div class="pin' + (kind === 'hop' ? '' : ' ' + kind) + '">' + esc(c.text) + '</div>', iconSize: [0, 0] });
       var named = [];   // one heading per place name, even when its hops sit at slightly different points
       c.places.forEach(function (g) {
@@ -484,7 +492,7 @@
       var name = named.map(function (g) {
         return g.items.map(function (n) { return n.src ? t('p_start') : t('p_hop', { n: n.hop }); }).join(', ') + ' · ' + g.label.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim();
       }).join('; ');
-      var m = L.marker(c.at, { icon: icon, riseOnHover: true, title: name, zIndexOffset: isSrc || isDst ? 1000 : 0 }).bindPopup(html, { maxWidth: Math.min(360, map.getSize().x - 70), maxHeight: 260 }).addTo(layer);
+      var m = L.marker(c.at, { icon: icon, riseOnHover: true, title: name, zIndexOffset: isSrc || isDst ? 1000 : 0 }).bindPopup(html, { maxWidth: Math.min(360, map.getSize().x - 70), maxHeight: 260, autoPanPaddingTopLeft: matchMedia('(max-width: 640px)').matches ? [5, 5] : [56, 52] }).addTo(layer);   // clear of the zoom buttons and "Whole route"
       m.on('popupopen', function () {
         var all = c.items.map(hopOf); openHop = all[0]; markHops(all.indexOf(picked) >= 0 ? [picked] : all);
         var go = m.getPopup().getElement().querySelector('.totable');
@@ -493,7 +501,15 @@
         if (redrawing) return;
         var box = m.getPopup().getElement(); if (box && box.contains(document.activeElement)) m.getElement().focus({ preventScroll: true });   // closed with its own button
         openHop = picked = null; markHops([]); });
-      var el = m.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', name); }
+      var el = m.getElement(); if (el) {
+        el.setAttribute('role', 'button'); el.setAttribute('aria-label', name);
+        el.addEventListener('keydown', function (e) {   // from the keyboard, go into the popup: otherwise it comes after every other pin
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault(); m.openPopup();
+          var box = m.getPopup().getElement(), go = box.querySelector('.totable');
+          (go.offsetParent ? go : box.querySelector('.leaflet-popup-close-button')).focus({ preventScroll: true });
+        });
+      }
       c.items.forEach(function (n) { markersByHop[hopOf(n)] = m; });
     });
     if (picked != null) reopen = picked;
@@ -600,7 +616,9 @@
         if (/^both/.test(p.kind)) { both = x.createLinearGradient(q.x - w / 2, 0, q.x + w / 2, 0); both.addColorStop(.5, v('--ok-fill')); both.addColorStop(.5, v('--warn')); }
         var faint = /weak$/.test(p.kind) && !both, edge = p.kind === 'dst weak' ? v('--warn-ink') : v('--accent');
         x.fillStyle = both || (faint ? v('--panel') : p.kind === 'src' ? v('--ok-fill') : p.kind === 'dst' ? v('--warn') : v('--accent')); x.fill();
-        x.setLineDash(faint ? [4, 3] : []); x.strokeStyle = faint ? edge : '#fff'; x.lineWidth = 2; x.stroke(); x.setLineDash([]);
+        x.setLineDash(faint ? [4, 3] : []); x.strokeStyle = faint ? edge : '#fff'; x.lineWidth = 2; x.stroke();
+        if (p.kind === 'mix') { x.strokeStyle = v('--accent'); x.setLineDash([4, 3]); x.stroke(); }
+        x.setLineDash([]);
         x.fillStyle = faint ? edge : v('--on-fill'); x.fillText(p.text, q.x, q.y + .5);
       });
       x.fillStyle = v('--panel'); x.fillRect(0, H, W, cap); x.fillStyle = v('--line'); x.fillRect(0, H, W, 1);
@@ -658,10 +676,20 @@
     }
     if (records !== before) persistHistory();
   }
-  function changes(d, c) {   // latency, hops and networks are in the comparison card
+  function latencyChange(d, c) {   // colour only for a change the jitter cannot explain
+    var dm = c.old.ip === d.ip && c.oldMs != null && c.newMs != null ? c.newMs - c.oldMs : null, same = dm != null && Math.abs(dm) <= c.noise;
+    return esc(ms(c.oldMs) || '—') + ' → ' + esc(ms(c.newMs) || '—') + ' ms' + (dm == null ? '' :
+      ' <span class="' + (same ? 'dim' : dm > 0 ? 'up' : 'down') + '">(' + (dm > 0 ? '+' : dm < 0 ? '−' : '') + ms(Math.abs(dm)) + (same ? ', ' + esc(t('cmp_noise')) : '') + ')</span>');
+  }
+  function twoFamilies(c) { return c.state === 'dual' || c.state === 'new_ip'; }
+  function changes(d, c) {   // everything that changed, in one place; only two different addresses get a card of their own
     if (!c) return '';
-    var o = c.old, lines = ['<b>' + esc(t(c.state, { n: c.at })) + '</b>'];
+    var o = c.old, lines = ['<b>' + esc(t(c.state, { n: c.at })) + '</b> <span class="dim">' + esc(t('cmp_title', { when: localTime(o.time) })) + '</span>'];
     function both(label, a, b) { lines.push('<span class="dim">' + esc(label) + '</span><br>' + esc(t('tm_before')) + ' ' + esc(a || '—') + '<br>' + esc(t('tm_after')) + ' ' + esc(b || '—')); }
+    if (!twoFamilies(c)) {
+      lines.push('<span class="dim">' + esc(t('th_avg')) + '</span> ' + latencyChange(d, c) + ' · <span class="dim">' + esc(t('cmp_hops')) + '</span> ' + c.oldHops + ' → ' + c.newHops);
+      if (c.oldNets !== c.newNets) both(t('cmp_nets'), c.oldNets, c.newNets);
+    }
     var from = routeLabel(o), to = routeLabel(d);
     if (from !== to) both(t('borders'), from, to);
     var oldCable = Journey.cables(o), newCable = Journey.cables(d);
@@ -865,18 +893,16 @@
 
   function drawComparison(d, C) {
     var cmpEl = $('cmp');
-    cmpEl.hidden = !C;
+    cmpEl.hidden = !C || (!$('machine').hidden && !cleared && !twoFamilies(C));   // Time Machine already says it all
     if (C) {
-      var dm = C.old.ip === d.ip && C.oldMs != null && C.newMs != null ? C.newMs - C.oldMs : null;
       cmpEl.innerHTML = '<div class="head"><span>' + esc(t('cmp_title', { when: localTime(C.old.time) })) + '</span>' +
         (C.old.id ? '<a href="?r=' + esc(C.old.id) + '">' + esc(t('cmp_open')) + '</a>' : '') + '</div>' +
         ($('machine').hidden || cleared ? '<div><span class="k">' + esc(t('cmp_path')) + '</span>' + esc(t(C.state, { n: C.at })) + '</div>' : '') +   // otherwise Time Machine says it
-        '<div><span class="k">' + esc(t('th_avg')) + '</span>' + esc(ms(C.oldMs) || '—') + ' → ' + esc(ms(C.newMs) || '—') + ' ms' +
-        (dm != null ? ' <span class="' + (dm > 0 ? 'up' : 'down') + '">(' + (dm > 0 ? '+' : '') + ms(dm) + ')</span>' : '') + '</div>' +
+        '<div><span class="k">' + esc(t('th_avg')) + '</span>' + latencyChange(d, C) + '</div>' +
         '<div><span class="k">' + esc(t('cmp_hops')) + '</span>' + C.oldHops + ' → ' + C.newHops + '</div>' +
         (C.oldNets !== C.newNets ? '<div><span class="k">' + esc(t('cmp_nets')) + '</span>' + esc(C.oldNets) + '  ⇒  ' + esc(C.newNets) + '</div>' : '');
     }
-    if (C && (C.state === 'dual' || C.state === 'new_ip')) {
+    if (C && twoFamilies(C)) {
       cmpEl.innerHTML += '<div class="comparison-grid">' + [C.old, d].map(function (x) {
         var dest = MenzilMetrics.destination(x);
         return '<section><b>' + (x.ip.includes(':') ? 'IPv6' : 'IPv4') + '</b> · ' + esc(x.ip) +
@@ -896,13 +922,17 @@
       var tr = document.createElement('tr'), noReply = !n.ip, isDst = !n.src && n.ip === d.ip;
       var onMap = n.geo && n.geo.lat != null, cls = 'hopnum' + (n.src ? ' src' : noReply ? ' none' : isDst ? ' dst' : ''), label = n.src ? 'S' : n.hop;
       var num = onMap ? '<button type="button" class="' + cls + '" aria-label="' + esc(t(n.src ? 'show_start' : 'show_hop', { n: n.hop })) + '">' + label + '</button>' : '<span class="' + cls + '">' + label + '</span>';
-      var addr = noReply ? '<span class="dim">' + esc(t('no_reply')) + '</span>' : '<span class="ip">' + esc(n.ip) + '<button class="cp" type="button" data-copy="' + esc(n.ip) + '" title="' + esc(t('copy_addr')) + '" aria-label="' + esc(t('copy_addr')) + ' ' + esc(n.ip) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span>' + (n.name ? '<div class="name">' + esc(n.name) + '</div>' : '');
+      var addr = noReply ? '<span class="dim">' + esc(t('no_reply')) + '</span>' : '<span class="ip">' + esc(n.ip) + '<button class="cp" type="button" data-copy="' + esc(n.ip) + '" title="' + esc(t('copy_addr')) + '" aria-label="' + esc(t('copy_addr')) + ' ' + esc(n.ip) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span>' + (n.name ? '<div class="name">' + esc(n.name).replace(/[.-]/g, '$&<wbr>') + '</div>' : '');
       var loc = n.geo ? '<span class="loc">' + esc(locationLabel(n.geo)) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">' + esc(t('private')) + '</span>' : '<span class="dim">—</span>');
       if (shareUrl(d) && !n.src && n.ip && n.public) loc += ' <a class="wrong" href="' + esc(wrongUrl(d, n)) + '" target="_blank" rel="noopener" title="' + esc(t('wrong_title')) + '">' + esc(t('wrong')) + '</a>';
       var note = why(n); if (note) loc += '<div class="why">' + esc(note) + '</div>';
       if (!n.src && J[n.hop]) loc += '<div class="jump">' + esc(jumpText(J[n.hop])) + '</div>';
       if (!n.src && n.ix) loc += '<div class="ixnote">⇄ ' + esc(t('ix_hop', { ix: n.ix.name, city: n.ix.city })) + '</div>';
-      if (!n.src && n.cable) loc += '<div class="cable">' + cableText(n.cable, null, true) + ' <span class="m m-estimated" style="margin-left:2px">' + esc(t('m_estimated')) + '</span></div>';
+      if (!n.src && n.cable) {
+        var cab = cableText(n.cable, null, true, true);
+        loc += '<div class="cable">' + cab[0] + ' <span class="m m-estimated" style="margin-left:2px">' + esc(t('m_estimated')) + '</span>' +
+          (cab[1] ? '<details><summary>' + esc(t('cable_more')) + '</summary>' + cab[1] + '</details>' : '') + '</div>';
+      }
       var was = !n.src && O[n.hop]; if (was && was.ip && n.ip && was.ip !== n.ip) addr += '<div class="was">' + esc(t('was_ip', { ip: was.ip })) + '</div>';
       var lat = n.src || n.avg == null ? '' : '<div class="lat"><span class="latbar"><i style="width:' + Math.max(3, Math.round(n.avg / maxAvg * 100)) + '%"></i></span><b>' + ms(n.avg) + '</b></div>';
       if (!n.src && n.ip && n.jitter != null) lat += '<div class="why" title="' + esc(t('jitter_label')) + '">' + esc(t('jitter_short')) + ' <span class="nb">' + ms(n.jitter) + '</span></div>';
@@ -926,7 +956,7 @@
           scrollTo($('map'), 'center'); if (byKey) $('backhop').focus({ preventScroll: true });
         };
         tr.className = 'clickable';
-        tr.addEventListener('click', function (e) { if (e.target.closest('.cp, a')) return; show(e.detail === 0); });
+        tr.addEventListener('click', function (e) { if (e.target.closest('.cp, a, details')) return; show(e.detail === 0); });
       }
       tb.appendChild(tr);
     });
@@ -1014,7 +1044,7 @@
           else if (e.type === 'error') return { ok: false, j: e };
         }
         if (updated) onPart(part);
-        return x.done ? { ok: false, j: {} } : step();
+        return x.done ? { ok: false, cut: true, j: {} } : step();
       });
     }
     return step();
@@ -1082,7 +1112,8 @@
     current = target; host.value = target; liveN = 0; cmpWith = vs || null;
     var ctl = active = new AbortController(); startedAt = Date.now();
     besideResult = !!vs; setGo(true); setStatus(function () { return t('sending', { t: target }); }); progress(true);
-    if (fromChip) go.focus({ preventScroll: true });   // the pressed suggestion is off while a trace runs
+    var typing = document.activeElement === host, landed = false;
+    if (fromChip || typing) go.focus({ preventScroll: true });   // the pressed suggestion is off while a trace runs, and stray keys must not change the address
     if (asked) $('runstop').focus({ preventScroll: true });   // the pressed button is now disabled: wait on Stop, then go back to it
     function attempt(pw) {
       solving = false;
@@ -1106,7 +1137,7 @@
       .then(function (x) {
         if (active !== ctl) return;
         leaving();
-        if (!x.ok || !x.j.hops) { var err = told(function () { return errText(x.j, useFam, target); }, x.j && x.j.code); err.retry = x.j && x.j.retry; throw err; }
+        if (!x.ok || !x.j.hops) { var err = told(function () { return errText(x.j, useFam, target); }, x.j && x.j.code); err.retry = x.j && x.j.retry; err.cut = x.cut; throw err; }
         var d = x.j; d.fam = useFam;
         if (vs && vs.id && vs.id === d.id) throw told(function () { return t('cached', { age: ago(d.age || 0) }); });
         if (!d.cached && traces != null) { traces += 1; showCount(traces); }
@@ -1116,16 +1147,17 @@
           if (old) cmpWith = old;
           var C = comparison(d, cmpWith);
           visit(d, d.private ? location.pathname : d.id ? '?r=' + d.id + (C && C.old.id ? '&vs=' + C.old.id : '') : '?host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : ''), !auto);
-          show(d, function () { return t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''); });
+          show(d, function () { return t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''); }); landed = true;
         });
       })
       .catch(function (e) {
         if (active !== ctl) return;   // the visitor went Back
         leaving();
-        if (ctl.signal.aborted && liveN && last && last.type === 'start') {   // keep what was found; Back returns to the earlier result
-          var found = Object.assign({}, last, { stopped: true, private: privateTrace }); delete found.type;
-          cmpWith = null; visit(found, location.pathname, !auto); render(found, false); scrollTo($('story'), 'start');
-          return setStatus(function () { return t('stopped', { t: target }); });
+        var halted = ctl.signal.aborted, cut = !halted && (e && e.cut || !(e && e.say));   // ended without a word from the server
+        if ((halted || cut) && liveN && last && last.type === 'start') {   // keep what was found; Back returns to the earlier result
+          var found = Object.assign({}, last, { stopped: true, cut: cut, private: privateTrace }); delete found.type;
+          cmpWith = null; visit(found, location.pathname, !auto); render(found, false); scrollTo($('story'), 'start'); landed = true;
+          return setStatus(function () { return t(cut ? 'e_cut' : 'stopped', { t: target }); }, cut);
         }
         cmpWith = previousCmp;
         if (previous) {
@@ -1134,11 +1166,12 @@
         } else showHome();
         if (!first) scrollTo(vs ? $('story') : host, vs ? 'start' : 'center');
         if (ctl.signal.aborted) return setStatus(function () { return t('stopped', { t: target }); });
-        setStatus(problem(e), e && e.about || true); if (e && e.retry) cooldown(e.say, e.retry); })
+        setStatus(problem(e), e && e.about || true); if (typing && e && e.about === 'host') host.focus({ preventScroll: true }); if (e && e.retry) cooldown(e.say, e.retry); })
       .then(function () {
         if (active !== ctl) return;
         active = null; idle(); $('runstop').hidden = true;
-        if (waiting) (asked && !asked.disabled && asked.offsetParent ? asked : !go.disabled ? go : $('runnote')).focus({ preventScroll: true });
+        if (landed && !asked && (waiting || document.activeElement === go)) $('story').focus({ preventScroll: true });   // on to the result, not left above it
+        else if (waiting) (asked && !asked.disabled && asked.offsetParent ? asked : !go.disabled ? go : $('runnote')).focus({ preventScroll: true });
       });
   }
   function openSaved(rid, vsId, back) {
@@ -1148,7 +1181,7 @@
     Promise.all([getJSON('api/r/' + encodeURIComponent(rid)), older]).then(function (both) {
       if (ticket !== opening) return;
       var x = both[0];
-      if (!x.ok || !x.j.hops) throw told(function () { return errText(x.j); });
+      if (!x.ok || !x.j.hops) throw told(function () { return errText(x.j) + (x.j.retry ? ' ' + t('retry_in', { s: t('sec', { n: x.j.retry }) }) : ''); });
       var d = x.j;
       return (vsId ? Promise.resolve(both[1]) : earlier(d)).then(function (old) {
         if (ticket !== opening) return;
