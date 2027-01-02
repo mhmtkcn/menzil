@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=1.9.4" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=">
 <script>try{var t=localStorage.getItem('mtr-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}
-if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.classList.add('compact');</script>
+if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentElement.classList.add('compact');</script>
 <style>
   :root {
     --sea:#c1cfd3; --bg:#f4f7fb; --bg2:#eaf0f7; --panel:#ffffff; --panel2:#f6f9fc; --ink:#0f1b2b; --muted:#5c6b7e; --dim:#5f6e83; --ok-ink:#166534; --line:#dfe6ee;
@@ -59,7 +59,7 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .brand { font-family: var(--mono); font-size: 13px; color: var(--muted); }
   .brand a { color: var(--muted); } .brand b { color: var(--accent); font-weight: 600; }
   .spacer { flex: 1; }
-  .iconbtn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 500 13px inherit; font-family: inherit; cursor: pointer; }
+  .iconbtn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
   .iconbtn:hover { border-color: var(--accent); }
   .iconbtn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -75,10 +75,10 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .search svg { width: 20px; height: 20px; margin: 12px 2px 0 8px; stroke: var(--dim); fill: none; stroke-width: 2; flex: none; }
   .search #host { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 500 18px var(--mono); padding: 10px 4px; }
   .search #host::placeholder { color: var(--dim); font-weight: 400; }
-  .go { border: 0; border-radius: 11px; padding: 0 22px; font: 650 15px inherit; font-family: inherit; color: var(--on-fill); cursor: pointer; background: linear-gradient(135deg, var(--accent), var(--accent-deep)); box-shadow: 0 8px 20px -8px var(--accent); display: inline-flex; align-items: center; gap: 8px; }
+  .go { border: 0; border-radius: 11px; padding: 0 22px; font-family: inherit; font-size: 15px; font-weight: 650; color: var(--on-fill); cursor: pointer; background: linear-gradient(135deg, var(--accent), var(--accent-deep)); box-shadow: 0 8px 20px -8px var(--accent); display: inline-flex; align-items: center; gap: 8px; }
   .go.stop { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); } .go.stop:hover { box-shadow: inset 0 0 0 1px var(--accent); }
   .go:disabled { opacity: .65; cursor: progress; }
-  .go kbd { font: 11px var(--mono); opacity: .8; border: 1px solid color-mix(in srgb, var(--on-fill) 40%, transparent); border-radius: 5px; padding: 1px 5px; }
+  .go kbd { font: 12px var(--mono); border: 1px solid color-mix(in srgb, var(--on-fill) 40%, transparent); border-radius: 5px; padding: 1px 5px; }
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 2px 0; font-size: 13px; color: var(--dim); }
   .chip { font: 13px var(--mono); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
@@ -86,59 +86,74 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
 
   /* status + progress */
   .status { margin: 10px 2px 0; min-height: 24px; color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 10px; }
-  .status.err { color: var(--warn); }
+  .status.err { color: var(--warn-ink); } .status:focus, .runnote:focus, #hops-h:focus, #story:focus { outline: none; }
   .status:empty { min-height: 0; margin-top: 0; }
   .prog { height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; visibility: hidden; }
   .prog.on { visibility: visible; } .prog i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s linear; }
 
   /* results */
   .results.live > :not(.mapcard), .results.example > :not(.mapcard), .compact .results.example, .results:not(.example) .excap { display: none; }
+  .excap button { border: 0; padding: 4px 6px; margin-left: 6px; background: none; color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; } .excap button:disabled { opacity: .5; cursor: default; } .excap button:hover:enabled { text-decoration: underline; }
   .excap { margin: 0; padding: 10px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); min-height: 41px; }
   /* the page scrolls to the map when hops arrive, so progress and Stop come along */
   .livebar { display: none; align-items: center; gap: 12px; position: relative; padding: 8px 8px 8px 16px; min-height: 52px; font-size: 14px; border-bottom: 1px solid var(--line); } .results.live .livebar { display: flex; }
   .livebar span { flex: 1; } .livebar i { position: absolute; left: 0; bottom: -2px; height: 3px; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s linear; }
   .backhop { display: block; width: 100%; padding: 10px 16px; min-height: 44px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--accent-ink); font: 600 13px system-ui, sans-serif; text-align: left; cursor: pointer; } .backhop::before { content: "↓ "; }
-  .results.stale { opacity: .45; }
+  .results.stale { opacity: .7; }
   .maplegend .livenote { display: none; color: var(--ink); font-weight: 600; } .results.live .livenote { display: inline-flex; }
   .leaflet-popup-content hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
   .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 16px 0 40px; }
   .details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
   .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px 20px; padding: 14px 18px; }
-  .summary .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+  .summary .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
   .summary .v { font-size: 22px; font-weight: 700; letter-spacing: -.4px; line-height: 1.35; }
   .summary .v small { font-size: 13px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
-  .facts .path { border-top: 1px solid var(--line); } .facts .path .k { flex: 0 0 170px; } .facts .path small { flex-basis: 100%; }
+  .facts .path { border-top: 1px solid var(--line); } .facts .path .k { flex: 0 0 170px; } .facts .path small { flex-basis: 100%; font-size: 12px; }
 
   .privacy { display: block; margin: 12px 0; color: var(--muted); font-size: 14px; }
   .privacy input { accent-color: var(--accent); vertical-align: middle; }
   .comparison-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; width: 100%; overflow-wrap: anywhere; }
   .comparison-grid section { padding: 10px; border-left: 2px solid var(--accent); }
   .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .iconbtn:disabled { opacity: .5; cursor: default; border-color: var(--line); }
+  .runnote { flex: 1 0 100%; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; margin: 0; font-size: 14px; color: var(--muted); } .runnote[hidden] { display: none; } .runnote.err { color: var(--warn-ink); }
   .toolbar .label { font-size: 13px; color: var(--dim); margin-right: 2px; }
   .iconbtn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .exportmenu { position: relative; }
   .exportmenu > summary { list-style: none; } .exportmenu > summary::-webkit-details-marker { display: none; }
-  .exportmenu .caret { font-size: 10px; color: var(--muted); }
+  .iconbtn .caret { width: 12px; height: 12px; color: var(--muted); }
   .exportmenu[open] > summary { border-color: var(--accent); }
   .exportmenu .menu { position: absolute; z-index: 1100; top: calc(100% + 6px); left: 0; min-width: 220px; display: flex; flex-direction: column; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
-  .menuitem { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: 500 13px inherit; font-family: inherit; text-align: left; cursor: pointer; }
+  .menuitem { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font-family: inherit; font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
   .menuitem:hover, .menuitem:focus-visible { background: var(--panel2); }
   .menuitem svg { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .toolbar.busy .exportmenu { pointer-events: none; opacity: .5; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  tbody tr.clickable:focus-visible { outline-offset: -2px; background: var(--panel2); }
+  .backhop:focus-visible { outline-offset: -3px; }   /* the card clips anything drawn outside it */
+  #map:focus-visible { outline: none; } #map:focus-visible::after { content: ''; position: absolute; inset: 0; z-index: 1001; border: 3px solid var(--accent); border-radius: inherit; pointer-events: none; }   /* above the map tiles */
+  tbody tr.picked, tbody tr.picked:hover { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); } .leaflet-popup .picked { font-weight: 600; }
   .leaflet-marker-icon:focus-visible { outline: none; } .leaflet-marker-icon:focus-visible .pin { box-shadow: 0 0 0 3px var(--accent); }
 
-  .mapcard { position: relative; overflow: hidden; }
+  .mapcard { position: relative; overflow: hidden; } .mapbox { position: relative; min-width: 0; }
+  .totable { display: block; margin-top: 8px; padding: 6px 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; } .totable:hover { text-decoration: underline; } .results.live .totable, .results.example .totable { display: none; }
+  .maphint { position: absolute; z-index: 600; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 600; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; } .maphint.on { opacity: .9; }
+  .whole { position: absolute; z-index: 500; top: 12px; right: 12px; box-shadow: var(--shadow); }
+  .livelist { display: none; margin: 0; padding: 6px 16px; list-style: none; font-size: 14px; } .results.live .livelist { display: block; }
+  .livelist li { display: flex; align-items: center; gap: 10px; padding: 6px 0; } .livelist li + li { border-top: 1px solid var(--line); }
+  .livelist li > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .livelist small { display: block; color: var(--muted); font: 12px var(--mono); } .livelist b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  @media (min-width: 900px) {
+    .results.live .mapcard { display: grid; grid-template-columns: minmax(0, 1fr) 340px; } .results.live .livebar { grid-column: 1 / -1; }
+    .results.live .livelist { max-height: 520px; overflow-y: auto; border-left: 1px solid var(--line); }
+  }
   #map { height: 520px; background: var(--sea); }  /* matches the restyled ocean, so a zoomed-out world has no grey bands */
   .maplegend { position: absolute; z-index: 500; left: 12px; bottom: 12px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; color: var(--muted); }
   .maplegend span { display: inline-flex; align-items: center; gap: 5px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
   .pin { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: var(--accent); color: var(--on-fill); font: 700 12px system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap; width: max-content; transform: translate(-50%, -50%); }
-  .pin.src { background: var(--ok-fill); } .pin.dst { background: var(--warn); } .pin.both { background: linear-gradient(90deg, var(--ok-fill) 50%, var(--warn) 50%); }
-  .pin.weak { background: var(--panel); color: var(--accent); border: 2px dashed var(--accent); } .pin.dst.weak { color: var(--warn-ink); border-color: var(--warn); }
+  .pin.src { background: var(--ok-fill); } .pin.dst { background: var(--warn); } .pin.both, .pin.both.weak { background: linear-gradient(90deg, var(--ok-fill) 50%, var(--warn) 50%); }
+  .pin.weak { background: var(--panel); color: var(--accent); border: 2px dashed var(--accent); } .pin.dst.weak { color: var(--warn-ink); border-color: var(--warn); } .pin.both.weak { color: var(--on-fill); border-color: #fff; }
   /* fractional zoom leaves hairlines between tiles: overlap them by half a pixel */
   .leaflet-container img.leaflet-tile { width: 256.5px !important; height: 256.5px !important; mix-blend-mode: normal; }
   .tiles-light { filter: saturate(.35) brightness(1.04) contrast(.92); }
@@ -148,7 +163,7 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   @keyframes flow { to { stroke-dashoffset: -24; } }
   @media (prefers-reduced-motion: reduce) { .route { animation: none; } }
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
-  .leaflet-popup-content { margin: 12px 14px; font: 13px/1.5 inherit; font-family: inherit; }
+  .leaflet-popup-content { margin: 12px 14px; font-family: inherit; font-size: 13px; line-height: 1.5; }
   .leaflet-container a.leaflet-popup-close-button { color: var(--dim); }
   .leaflet-control-attribution { background: var(--panel) !important; color: var(--muted) !important; } .leaflet-control-attribution a { color: var(--accent-ink) !important; }
   .leaflet-control-zoom a { background: var(--panel) !important; color: var(--ink) !important; border-color: var(--line) !important; }
@@ -160,10 +175,11 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 9px 18px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); } .key .m { margin: 0 4px 0 0; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { text-align: left; padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: middle; }
-  thead th { border-top: 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; background: var(--panel2); }
+  thead th { border-top: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; background: var(--panel2); }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   tbody tr:hover { background: var(--panel2); }
   tbody tr.clickable { cursor: pointer; }
+  button.hopnum { border: 0; font-family: inherit; cursor: pointer; } button.hopnum:hover { box-shadow: 0 0 0 2px var(--accent); }
   .hopnum { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 700; }
   .hopnum.src { background: rgba(22,163,74,.14); color: var(--ok-ink); } .hopnum.none { background: var(--panel2); color: var(--dim); } .hopnum.dst { background: rgba(220,38,38,.12); color: var(--warn-ink); }
   .ip { font: 13px var(--mono); display: inline-flex; align-items: center; gap: 4px; }
@@ -172,12 +188,12 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .name { color: var(--muted); font: 12px var(--mono); word-break: break-all; }
   .loc { font-weight: 500; margin-right: 6px; } .loc + .m { margin-left: 0; }
   .why { color: var(--dim); font-size: 12px; margin-top: 2px; }
-  .loss-bad { color: var(--warn); font-weight: 700; } .dim { color: var(--dim); }
+  .loss-bad { color: var(--warn-ink); font-weight: 700; } .dim { color: var(--dim); }
   .lat { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
   .lat b { font-weight: 600; min-width: 46px; text-align: right; }
   .latbar { width: 90px; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; flex: none; }
   .latbar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
-  .m { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+  .m { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
   .m-exchange, .m-router, .m-measured, .m-server { background: rgba(22,163,74,.13); color: var(--ok-ink); }
   .m-estimated { background: rgba(217,119,6,.14); color: var(--amber-ink); }
   .m-registered { background: var(--panel2); color: var(--muted); }
@@ -194,15 +210,24 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .search #host { caret-color: var(--accent); }
   input[type=checkbox], input[type=range] { accent-color: var(--accent); }
   .num, .summary .v, .hopnum, #counter-text b { font-variant-numeric: tabular-nums; }
+  .slash { align-self: center; flex: none; font: 12px var(--mono); color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; } .search:focus-within .slash { display: none; }
   .search.invalid { border-color: var(--warn); }
   .cp svg { width: 13px; height: 13px; vertical-align: -2px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   @media (max-width: 640px) {
     .iconbtn, .exportmenu > summary, .chip, .myip .traceme, .fam label, .menuitem { min-height: 44px; }
     .chip { display: inline-flex; align-items: center; }
-    .cp { min-width: 36px; min-height: 36px; }
-    .wrong { padding: 8px 4px; }
+    .cp { min-width: 44px; min-height: 40px; margin: -10px 0; position: relative; z-index: 1; }   /* above the cells it reaches into */
+    .hops td.c-addr { padding-top: 10px; }
+    .wrong { display: inline-flex; align-items: center; min-height: 36px; margin: -8px 0; padding: 0 8px; }
+    button.hopnum { min-width: 32px; height: 32px; border-radius: 16px; position: relative; } button.hopnum::after { content: ''; position: absolute; inset: -6px; }
+    .leaflet-control-zoom a { width: 44px !important; height: 44px !important; line-height: 44px !important; }
+    .brand span { display: none; }
+    .mapbox:has(.leaflet-popup) :is(.leaflet-control-zoom, .whole, .maplegend) { visibility: hidden; }   /* the popup needs the room */
+    .toolbar { position: relative; } .exportmenu { position: static; } .exportmenu .menu { top: 50px; left: 0; max-width: 100%; }
     .privacy { display: flex; align-items: center; gap: 8px; min-height: 44px; } .privacy input { width: 20px; height: 20px; }
   }
+  .skip { position: fixed; left: 12px; top: -80px; z-index: 3000; } .skip:focus { top: 12px; }
+  @media (hover: none) { .cp { opacity: 1; } }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   h2.k { margin: 0; }
   thead th { white-space: nowrap; }
@@ -210,9 +235,9 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .verdict.v-good { background: rgba(22,163,74,.13); color: var(--ok-ink); }
   .verdict.v-ok { background: var(--accent-soft); color: var(--accent-ink); }
   .verdict.v-slow { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--ink); }
-  .chip .tag { margin-left: 6px; color: var(--muted); font-family: var(--font, inherit); font-size: 11px; }
+  .chip .tag { margin-left: 6px; color: var(--muted); font-family: inherit; font-size: 12px; }
   .privacy small { font-size: 13px; }
-  .compact h1 { font-size: clamp(24px, 3vw, 30px); margin: 8px 0 6px; }
+  .compact h1 { font-size: clamp(24px, 3vw, 30px); margin: 8px 0 14px; }
   .compact main { min-height: 100vh; }   /* the footer never shows first and then jumps */
   .compact .sub { display: none; }
   details.howcard > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; list-style: none; }
@@ -224,7 +249,7 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   @keyframes flash { 0% { box-shadow: 0 0 0 0 var(--accent); } 40% { box-shadow: 0 0 0 10px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
   @media (prefers-reduced-motion: reduce) { .pin.flash { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
   .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
-  .how div { padding: 12px 14px; font-size: 13px; color: var(--muted); }
+  .how div { padding: 8px 4px; font-size: 13px; color: var(--muted); }
   .how b { display: block; margin-bottom: 2px; }
   .note { color: var(--dim); font-size: 13px; margin: 0; }
   footer { color: var(--dim); font-size: 13px; padding: 10px 0 30px; }
@@ -239,7 +264,7 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
   @media (max-width: 900px) { .how { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 640px) { #map { height: 360px; } .hide-sm { display: none; } .latbar { display: none; } .go kbd { display: none; } .search #host { font-size: 16px; } .cp { opacity: 1; } }
+  @media (max-width: 640px) { #map { height: 360px; } .latbar { display: none; } .go kbd, .slash { display: none !important; } .search #host { font-size: 16px; min-height: 44px; } .cp { opacity: 1; } }
   /* wide screens: the map stays beside the table, so finding a hop never loses your place */
   @media (min-width: 1360px) {
     .compact .wrap { max-width: 1560px; }
@@ -248,7 +273,7 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
     .results:not(.live):not(.example) > .details { grid-column: 1; grid-row: 3; }
     .results:not(.live):not(.example) > .mapcard { grid-column: 2; grid-row: 3; align-self: start; position: sticky; top: 16px; }
     .results:not(.live):not(.example) #map { height: min(760px, calc(100vh - 32px)); }
-    .results:not(.live):not(.example) .latbar { display: none; }
+    .results:not(.live):not(.example) .latbar, #tohops { display: none; }
     .results:not(.live):not(.example) th:nth-child(3) { width: 36%; }
   }
   .langsel { appearance: none; -webkit-appearance: none; padding: 0 12px; cursor: pointer; font-family: var(--mono); }
@@ -258,13 +283,14 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .fam input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
   .fam label:has(:checked) { background: var(--accent-soft); color: var(--accent-ink); }
   .fam label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 9px; }
-  .wrong { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--dim); }
+  .wrong { display: inline-block; margin-left: 6px; font-size: 12px; color: var(--dim); }
   .wrong:hover { color: var(--accent); }
   .myip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 14px 2px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 13px; }
   .myip.wait { visibility: hidden; min-height: 54px; }
-  .myip .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+  .myip .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
   .myip .ip { font: 600 15px var(--mono); color: var(--ink); word-break: break-all; }
-  .myip .meta { color: var(--muted); }
+  .myip .meta, .myip small { color: var(--muted); } .myip small { font-size: 12px; }
+  .chip:disabled, .traceme:disabled { opacity: .5; cursor: default; pointer-events: none; }
   .myip .traceme { margin-left: auto; border: 1px solid var(--accent); color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 6px 14px; font: 600 13px system-ui, sans-serif; cursor: pointer; }
   .myip .traceme:hover { background: var(--accent); color: var(--on-fill); }
   @media (max-width: 640px) { .myip .traceme { margin-left: 0; } .myip.wait { min-height: 154px; } }
@@ -278,14 +304,15 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
     .hops thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .hops tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px 14px; border-top: 1px solid var(--line); }
     .hops tbody tr:first-child { border-top: 0; }
-    .hops td { border: 0; padding: 0; } .hops td.hide-sm { display: none; }
+    .hops td { border: 0; padding: 0; } .hops td.c-net, .hops td.c-bw { font-size: 12px; } .c-net:empty, .c-bw:empty { display: none; }
     .c-num { grid-area: 1 / 1 / 3 / 2; } .c-loc { grid-area: 1 / 2; } .c-lat { grid-area: 1 / 3; }
     .c-addr { grid-area: 2 / 2; overflow-wrap: anywhere; } .c-loss { grid-area: 2 / 3; font-size: 12px; }
+    .c-net { grid-area: 3 / 2; } .c-bw { grid-area: 3 / 3; } .c-bw:not(:empty)::before { content: attr(data-l); display: block; }
     .c-loss:not(:empty)::before { content: attr(data-l) " "; color: var(--dim); font-weight: 400; }
     .c-lat .lat b::after { content: " ms"; font-weight: 400; color: var(--dim); }
   }
   .path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 18px; font-size: 13px; }
-  .path .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; margin-right: 4px; }
+  .path .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; margin-right: 4px; }
   .path .as { padding: 3px 9px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .path .as b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
   .path i { color: var(--dim); font-style: normal; }
@@ -293,17 +320,19 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   .rpki { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .rpki-valid { background: rgba(22,163,74,.13); color: var(--ok-ink); } .rpki-invalid { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn-ink); }
   .rpki-unknown { background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
-  .story { padding: 14px 18px; } .story .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+  .story { padding: 14px 18px; } .story .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
   #story h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: 17px; } #story .tgt { font-family: var(--mono); overflow-wrap: anywhere; } #story h2 small { font: 13px var(--mono); color: var(--muted); } #story .verdict { margin-left: 0; }
+  .ran { margin-top: 2px; font-size: 13px; color: var(--muted); } .ran b { color: var(--ink); font-weight: 600; }
+  .story .more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 32px; } .story .more p { font-size: 14px; color: var(--muted); margin-top: 8px; }
   .story p { margin: 4px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 80ch; }
   .ixnote { color: var(--ok-ink); font-size: 12px; margin-top: 2px; }
   .jump { color: var(--amber); font-size: 12px; margin-top: 2px; }
   .cable { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .cable a { color: var(--amber); font-weight: 600; }
-  .was { color: var(--amber); font: 11.5px var(--mono); }
+  .was { color: var(--amber); font: 12px var(--mono); }
   .cmp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 12px 18px; font-size: 14px; border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
-  .cmp .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; display: block; }
-  .cmp .up { color: var(--warn); } .cmp .down { color: var(--ok-ink); }
+  .cmp .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; display: block; }
+  .cmp .up { color: var(--warn-ink); } .cmp .down { color: var(--ok-ink); }
   .cmp .head { font-weight: 600; flex-basis: 100%; display: flex; gap: 12px; flex-wrap: wrap; }
   .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
   .tools + .tools { margin-top: 12px; }
@@ -337,15 +366,16 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
 </style>
 </head>
 <body>
+<button class="iconbtn skip" id="skip" type="button" data-t="skip_hops" hidden>Skip to the hop table</button>
 <div class="wrap">
   <header class="bar">
-    <div class="brand"><a href="./"><b>Menzil</b></a> · <span data-t="brand">visual traceroute</span></div>
+    <div class="brand"><a href="./"><b>Menzil</b></a><span> · <span data-t="brand">visual traceroute</span></span></div>
     <div class="spacer"></div>
     <select class="iconbtn langsel" id="lang" aria-label="Language" data-t-aria="lang_aria">
       <option value="en">EN</option><option value="tr">TR</option><option value="es">ES</option><option value="pt">PT</option>
     </select>
     <a class="iconbtn" href="https://github.com/mhmtkcn/menzil" rel="noopener"><svg viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg><span data-t="source">Source</span></a>
-    <button class="iconbtn" id="theme" type="button" aria-label="Switch light or dark mode" data-t-aria="theme_aria"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span data-t="theme">Theme</span></button>
+    <button class="iconbtn" id="theme" type="button" aria-label="Theme: switch light or dark mode" data-t-aria="theme_aria"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span data-t="theme">Theme</span></button>
   </header>
   <nav id="modes" class="tools" hidden>
     <button class="iconbtn" id="map-mode" aria-pressed="true" data-t="visual"></button>
@@ -360,13 +390,14 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
     <p class="sub" id="sub">Type a hostname or IP. We run <code>mtr</code> from this server and put every hop on the map, located by router names, internet exchange records and the speed of light. The trace starts at our server, not at your computer.</p>
     <form class="search" id="f" autocomplete="off">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="host" name="host" placeholder="example.com or 8.8.8.8" data-t-ph="placeholder" aria-label="Hostname or IP address" data-t-aria="host_aria" maxlength="8192" required spellcheck="false" autocapitalize="off" autocorrect="off">
+      <input id="host" name="host" placeholder="example.com or 8.8.8.8" data-t-ph="placeholder" aria-label="Hostname or IP address" data-t-aria="host_aria" maxlength="8192" required spellcheck="false" autocapitalize="off" autocorrect="off" aria-keyshortcuts="/">
+      <kbd class="slash" aria-hidden="true">/</kbd>
       <div class="fam" id="fam" role="radiogroup" aria-label="IP version" data-t-aria="fam_aria" hidden>
         <label><input type="radio" name="fam" value="" checked><span data-t="auto">Auto</span></label><label><input type="radio" name="fam" value="4">IPv4</label><label><input type="radio" name="fam" value="6">IPv6</label>
       </div>
       <button class="go" id="go" type="submit"><span data-t="trace">Trace</span> <kbd>↵</kbd></button>
     </form>
-    <div class="status" id="status"></div>
+    <div class="status" id="status" tabindex="-1"></div>
     <div class="prog" id="prog" aria-hidden="true"><i></i></div>
     <div class="sr-only" id="say" role="status" aria-live="polite"></div>
     <label class="privacy"><input type="checkbox" id="private"> <span data-t="private_mode"></span></label>
@@ -375,32 +406,39 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
   </section>
 
   <div class="results example" id="results">
-    <div class="card story" id="story" hidden></div>
+    <div class="card story" id="story" hidden tabindex="-1"></div>
     <div class="toolbar">
       <button class="iconbtn primary" type="button" data-act="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span data-t="copy_link">Copy link</span></button>
       <details class="exportmenu" id="export">
-        <summary class="iconbtn"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></svg><span data-t="export">Export</span><span class="caret" aria-hidden="true">▾</span></summary>
-        <div class="menu" role="menu">
-          <button class="menuitem" role="menuitem" type="button" data-act="text"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span data-t="copy_text">Copy as text</span></button>
-          <button class="menuitem" role="menuitem" type="button" data-act="md"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span data-t="copy_md">Copy as Markdown</span></button>
-          <button class="menuitem" role="menuitem" type="button" data-act="json"><svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span data-t="copy_json">Copy JSON</span></button>
-          <button class="menuitem" role="menuitem" type="button" data-act="download"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-t="download">Download .txt</span></button>
-          <button class="menuitem" role="menuitem" type="button" data-act="image"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/></svg><span data-t="save_image">Save map image</span></button>
-          <button class="menuitem" role="menuitem" type="button" data-act="preview"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span data-t="preview_report">Preview report</span></button>
+        <summary class="iconbtn"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></svg><span data-t="export">Export</span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></summary>
+        <div class="menu">
+          <button class="menuitem" type="button" data-act="text"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span data-t="copy_text">Copy as text</span></button>
+          <button class="menuitem" type="button" data-act="md"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span data-t="copy_md">Copy as Markdown</span></button>
+          <button class="menuitem" type="button" data-act="json"><svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span data-t="copy_json">Copy JSON</span></button>
+          <button class="menuitem" type="button" data-act="download"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-t="download">Download .txt</span></button>
+          <button class="menuitem" type="button" data-act="image"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/></svg><span data-t="save_image">Save map image</span></button>
+          <button class="menuitem" type="button" data-act="preview"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span data-t="preview_report">Preview report</span></button>
         </div>
       </details>
+      <button class="iconbtn" type="button" id="tohops" data-t="jump_hops">Hop table ↓</button>
       <div class="spacer"></div>
       <button class="iconbtn" type="button" id="dual" data-act="dual" hidden></button>
       <button class="iconbtn" type="button" data-act="again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span data-t="again">Run again</span></button>
+      <div class="runnote" id="runnote" tabindex="-1" hidden><span id="runtext"></span><button class="iconbtn" id="runstop" type="button" data-t="stop_watching" hidden>Stop watching</button></div>
     </div>
 
     <div class="card mapcard" id="mapcard">
       <h2 class="sr-only" data-t="k_map">Map</h2>
-      <p class="excap" id="excap"></p>
+      <p class="excap" id="excap"><span id="extext"></span><button type="button" id="seeall" data-t="see_example">See the full result</button></p>
       <div class="livebar"><span id="livetext"></span><button class="iconbtn" id="livestop" type="button" data-t="stop_watching">Stop watching</button><i id="livefill"></i></div>
       <button class="backhop" id="backhop" type="button" data-t="back_hop" hidden></button>
-      <div id="map"></div>
+      <div class="mapbox">
+      <div id="map" role="region" aria-label="Map of the route" data-t-aria="map_label"></div>
+      <button class="iconbtn whole" id="whole" type="button" data-t="whole_route" hidden>Whole route</button>
+      <div class="maphint" id="maphint" aria-hidden="true"></div>
       <div class="maplegend"><span class="livenote" data-t="live_note">Locations may change until the trace finishes</span><span><i class="dot" style="background:var(--ok)"></i><span id="legend-start">Start</span></span><span><i class="dot" style="background:var(--accent)"></i><span data-t="hop">hop</span></span><span><i class="dot" style="background:var(--warn)"></i><span data-t="destination">destination</span></span><span><i class="dot" style="border:2px dashed var(--accent)"></i><span data-t="best_guess">best guess</span></span><span id="legend-cable" hidden><i class="dot" style="border-radius:0;height:0;border-top:3px dashed var(--amber)"></i><span data-t="cable_legend">possible cable</span></span></div>
+      </div>
+      <ol class="livelist" id="livelist"></ol>
     </div>
     <div class="details">
     <div class="card cmp" id="cmp" hidden></div>
@@ -412,6 +450,17 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
       <div class="path" id="borders"></div>
       <div class="path" id="route" hidden></div>
     </section>
+
+    <div class="card hops">
+      <div class="hops-head"><h2 id="hops-h" tabindex="-1" data-t="hops">Hops</h2><span class="note" id="probes"></span><span class="note" data-t="hops_note">Click a row to find it on the map · point at an address to copy it</span></div>
+      <div class="key"><span><span class="m m-exchange" data-t="m_exchange"></span><span class="m m-router" data-t="m_router"></span><span class="m m-measured" id="measuredKey" data-t="m_measured" hidden></span><span data-t="key_good"></span></span><span><span class="m m-estimated" data-t="m_estimated"></span><span data-t="key_est"></span></span><span><span class="m m-registered" data-t="m_registered"></span><span data-t="key_reg"></span></span></div>
+      <div style="overflow-x:auto">
+        <table role="table" aria-labelledby="hops-h">
+          <thead role="rowgroup"><tr role="row"><th role="columnheader">#</th><th role="columnheader" data-t="th_address">Address</th><th role="columnheader" data-t="th_location">Location</th><th role="columnheader" data-t="th_network">Network</th><th role="columnheader" class="num" data-t="th_loss">Loss</th><th role="columnheader" class="num" data-t="th_avg">Avg latency</th><th role="columnheader" class="num" data-t="th_bw">Best / worst</th></tr></thead>
+          <tbody id="tbody" role="rowgroup"></tbody>
+        </table>
+      </div>
+    </div>
 
     <section id="machine" class="card story" hidden>
       <div class="tools">
@@ -428,25 +477,14 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
       <p id="changes" aria-live="polite"></p>
       <small class="dim" data-t="local_history"></small>
     </section>
-    <div class="card hops">
-      <div class="hops-head"><h2 data-t="hops">Hops</h2><span class="note" id="probes"></span><span class="note" data-t="hops_note">Click a row to find it on the map · hover an address to copy it</span></div>
-      <div class="key"><span><span class="m m-exchange" data-t="m_exchange"></span><span class="m m-router" data-t="m_router"></span><span class="m m-measured" id="measuredKey" data-t="m_measured" hidden></span><span data-t="key_good"></span></span><span><span class="m m-estimated" data-t="m_estimated"></span><span data-t="key_est"></span></span><span><span class="m m-registered" data-t="m_registered"></span><span data-t="key_reg"></span></span></div>
-      <div style="overflow-x:auto">
-        <table role="table">
-          <thead role="rowgroup"><tr role="row"><th role="columnheader">#</th><th role="columnheader" data-t="th_address">Address</th><th role="columnheader" data-t="th_location">Location</th><th role="columnheader" class="hide-sm" data-t="th_network">Network</th><th role="columnheader" class="num" data-t="th_loss">Loss</th><th role="columnheader" class="num" data-t="th_avg">Avg latency</th><th role="columnheader" class="num hide-sm" data-t="th_bw">Best / worst</th></tr></thead>
-          <tbody id="tbody" role="rowgroup"></tbody>
-        </table>
-      </div>
-    </div>
-
     <details class="card howcard" id="howcard">
       <summary data-t="how_title">How each location was found</summary>
     <div class="how">
-      <div class="card"><b><span class="m m-exchange" style="margin:0" data-t="m_exchange">exchange</span></b><span data-t-html="how_exchange">Address belongs to an internet exchange in <a href="https://www.peeringdb.com/">PeeringDB</a>.</span></div>
-      <div class="card"><b><span class="m m-router" style="margin:0" data-t="m_router">router name</span></b><span data-t-html="how_router">City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</span></div>
-      <div class="card" id="measuredInfo" hidden><b><span class="m m-measured" style="margin:0" data-t="m_measured">measured</span></b><span data-t-html="how_measured">Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</span></div>
-      <div class="card"><b><span class="m m-estimated" style="margin:0" data-t="m_estimated">estimated</span></b><span data-t-html="how_estimated">Answers as fast as an earlier hop, so it sits beside it.</span></div>
-      <div class="card"><b><span class="m m-registered" style="margin:0" data-t="m_registered">registered</span></b><span data-t-html="how_registered">Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</span></div>
+      <div><b><span class="m m-exchange" style="margin:0" data-t="m_exchange">exchange</span></b><span data-t-html="how_exchange">Address belongs to an internet exchange in <a href="https://www.peeringdb.com/">PeeringDB</a>.</span></div>
+      <div><b><span class="m m-router" style="margin:0" data-t="m_router">router name</span></b><span data-t-html="how_router">City code in the router’s name, like <code>mia1</code> or <code>baq1</code>.</span></div>
+      <div id="measuredInfo" hidden><b><span class="m m-measured" style="margin:0" data-t="m_measured">measured</span></b><span data-t-html="how_measured">Latency-based location from <a href="https://ipmap.ripe.net/">RIPE IPmap</a>.</span></div>
+      <div><b><span class="m m-estimated" style="margin:0" data-t="m_estimated">estimated</span></b><span data-t-html="how_estimated">Answers as fast as an earlier hop, so it sits beside it.</span></div>
+      <div><b><span class="m m-registered" style="margin:0" data-t="m_registered">registered</span></b><span data-t-html="how_registered">Only the IP registration (<a href="https://db-ip.com">DB-IP</a>) is known. Least reliable.</span></div>
     </div>
     </details>
     <details class="card report" id="report">
@@ -458,7 +496,7 @@ if(/[?&](r|host|me)(=|&|$)/.test(location.search))document.documentElement.class
 
   </main>
   <div class="counter" id="counter" style="visibility:hidden"><i></i><span id="counter-text"></span></div>
-  <footer><span data-t-html="footer">Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Public results may be saved, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. <a href="https://db-ip.com">IP Geolocation by DB-IP</a>. Misuse or a problem with a trace? <a class="contact" href="https://github.com/mhmtkcn/menzil/issues">Contact the operator</a>.</span> <a href="https://mehmet.akcin.net/tools/menzil/">Project overview</a> · <a href="https://mehmet.akcin.net/">Mehmet Akcin</a>. <span id="cable-credit"></span></footer>
+  <footer><span data-t-html="footer">Every location passes a speed-of-light check: light in fiber covers about 100 km per millisecond of round trip. Public results may be saved, and a short browser check keeps bots out. <a href="https://github.com/mhmtkcn/menzil">Menzil</a> is open source (BSD 3-Clause). Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. <a href="https://db-ip.com">IP Geolocation by DB-IP</a>. Misuse or a problem with a trace? <a class="contact" href="https://github.com/mhmtkcn/menzil/issues">Contact the operator</a>.</span> <a href="https://mehmet.akcin.net/tools/menzil/" data-t="overview">Project overview</a> · <a href="https://mehmet.akcin.net/">Mehmet Akcin</a>. <span id="cable-credit"></span></footer>
 </div>
 <div class="ver" id="ver" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

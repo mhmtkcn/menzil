@@ -2,7 +2,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var root = document.documentElement;
   var f = $('f'), host = $('host'), go = $('go'), statusEl = $('status'), prog = $('prog'), results = $('results');
-  var last = null, map = null, tiles = null, layer = null, markersByHop = {};
+  var baseTitle = document.title, last = null, map = null, tiles = null, layer = null, markersByHop = {};
   var ISSUES = 'https://github.com/mhmtkcn/menzil/issues/new';
   var cmpWith = null, liveN = 0, routeSegs = [], pins = [];
   var SRC = { label: '', asn: '', city: '', you: '', cables: false }, traces = null, CONTACT = 'https://github.com/mhmtkcn/menzil/issues', fam = '';
@@ -32,7 +32,9 @@
     document.querySelectorAll('[data-t-aria]').forEach(function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-t-aria'))); });
     document.querySelectorAll('footer a.contact').forEach(function (a) { a.href = CONTACT; });
     $('cable-credit').innerHTML = SRC.cables ? t('cable_credit') : '';
-    if (active) setGo(true);
+    if (active) setGo(true); else if (statusMsg) { var counting = coolShown; setStatus(statusMsg.s, statusMsg.err, true); coolShown = counting; }
+    baseTitle = t('home_title'); if (!last) document.title = baseTitle;
+    document.querySelectorAll('.leaflet-control-zoom a').forEach(zoomName);
     var place = [SRC.city, SRC.asn].filter(Boolean).join(' · ') || t('this_server');
     $('live').textContent = t('live', { place: place });
     $('sub').innerHTML = t('sub', { from: SRC.city ? t('from_city', { city: esc(SRC.city) }) : t('from_server') });
@@ -45,6 +47,7 @@
   }
   $('lang').addEventListener('change', function () {
     lang = this.value; try { localStorage.setItem('menzil-lang', lang); } catch (e) {}
+    var u = new URL(location.href); if (u.searchParams.has('lang')) { u.searchParams.delete('lang'); history.replaceState(history.state, '', u.pathname + u.search); }   // the visitor's pick wins over the link's
     applyLang();
   });
 
@@ -66,21 +69,41 @@
   function isDark() { return (root.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark'; }
   var MKEY = { exchange: 'm_exchange', 'router name': 'm_router', measured: 'm_measured', estimated: 'm_estimated', registered: 'm_registered', server: 'm_start' };
   var EN_METHOD = { exchange: 'exchange', 'router name': 'router name', measured: 'measured', estimated: 'estimated', registered: 'registered', server: 'start' };
-  function methodTag(g) { if (!g || !g.method) return ''; return '<span class="m m-' + g.method.split(' ')[0] + '" title="' + esc(g.detail || '') + '">' + esc(MKEY[g.method] ? t(MKEY[g.method]) : g.method) + '</span>'; }
+  function methodTag(g) { if (!g || !g.method) return ''; return '<span class="m m-' + g.method.split(' ')[0] + '" title="' + esc(detail(g)) + '">' + esc(MKEY[g.method] ? t(MKEY[g.method]) : g.method) + '</span>'; }
+  function detail(g) { var m = /^near hop (\d+)$/.exec(g.detail || ''); return m ? t('near_hop', { n: m[1] }) : g.detail || ''; }
   function weak(g) { return g && (g.method === 'estimated' || g.method === 'registered'); }
-  host.addEventListener('input', function () { if (host.hasAttribute('aria-invalid')) { host.removeAttribute('aria-invalid'); host.removeAttribute('aria-describedby'); $('f').classList.remove('invalid'); } });
+  host.addEventListener('input', function () { if (host.hasAttribute('aria-invalid')) setStatus(''); });
   function say(s) { if ($('say').textContent !== s) $('say').textContent = s; }   // screen readers hear results and errors, not every tick
-  function setStatus(s, err, quiet) {
+  var statusMsg = null, coolShown = false;
+  function setStatus(msg, err, quiet) {   // msg can be a function, so the same message can be said again in another language
+    var s = typeof msg === 'function' ? msg() : msg;
+    statusMsg = { s: msg, err: err }; coolShown = false;
     statusEl.textContent = s; if (!quiet) say(s); statusEl.className = 'status' + (err ? ' err' : '');
-    if (err) { host.setAttribute('aria-invalid', 'true'); host.setAttribute('aria-describedby', 'status'); } else { host.removeAttribute('aria-invalid'); host.removeAttribute('aria-describedby'); }
-    $('f').classList.toggle('invalid', !!err);
+    if (err === 'host') { host.setAttribute('aria-invalid', 'true'); host.setAttribute('aria-describedby', 'status'); } else { host.removeAttribute('aria-invalid'); host.removeAttribute('aria-describedby'); }
+    $('f').classList.toggle('invalid', err === 'host'); note(s, err);
+  }
+  /* The status line is above the screen once a result is open, so runs started beside the result report there too. */
+  var besideResult = false;
+  function note(s, err) {
+    $('runnote').hidden = !besideResult || !s; $('runnote').classList.toggle('err', !!err);
+    if ($('runtext').textContent !== s) $('runtext').textContent = s;
+    $('runstop').hidden = !active;
+  }
+  function runButtons(on) {   // during a limit's countdown only the buttons that would trace stay off
+    document.querySelectorAll('.toolbar [data-act]').forEach(function (b) { b.disabled = on || (!!coolTimer && /^(again|dual)$/.test(b.getAttribute('data-act'))); });
+    document.querySelectorAll('.chip, .traceme').forEach(function (b) { b.disabled = on || !!active || !!coolTimer; });
+    ['seeall', 'scrub', 'play'].forEach(function (id) { $(id).disabled = on; });
   }
   function toast(s) { var el = $('toast'); el.textContent = s; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 1600); }
   function base() { return location.origin + location.pathname; }
   function hostUrl(target, fm) { return base() + '?host=' + encodeURIComponent(target) + (fm ? '&fam=' + fm : ''); }
-  function shareUrl(d) { return d.private ? '' : d.id ? base() + '?r=' + d.id : hostUrl(d.target, d.fam); }
+  function shareUrl(d) { return d.private || d.stopped ? '' : d.example ? base() + '?example=1' : d.id ? base() + '?r=' + d.id : hostUrl(d.target, d.fam); }
   function utc(sec) { return new Date(sec * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'; }
   function localTime(sec) { try { return new Date(sec * 1000).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return utc(sec); } }
+  function age(sec) {   // "19 days ago", in the visitor's language
+    var s = Math.max(0, Date.now() / 1000 - sec), u = s < 60 ? ['second', s, 0] : s < 3600 ? ['minute', s, 60] : s < 86400 ? ['hour', s, 3600] : s < 86400 * 60 ? ['day', s, 86400] : s < 86400 * 730 ? ['month', s, 2629800] : ['year', s, 31557600];
+    try { return new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(u[2] ? -Math.round(u[1] / u[2]) : 0, u[0]); } catch (e) { return ''; }
+  }
   function ago(s) { return s < 60 ? t('sec', { n: s }) : t('min', { n: Math.round(s / 60) }); }
   var km = MenzilMetrics.km;
   function copy(text, label) {
@@ -97,6 +120,9 @@
     return n.note || '';
   }
   function short(x) { return x.length > 60 ? x.slice(0, 60) + '…' : x; }
+  var HOST_ERRORS = /^(bad_host|no_resolve|not_public|no_family|wrong_family)$/;
+  function told(say, code) { var e = new Error(say()); e.say = say; e.about = HOST_ERRORS.test(code || '') ? 'host' : true; return e; }   // already worded for the visitor
+  function problem(e) { return e && e.say || function () { return t('e_unreachable'); }; }   // anything else is the browser's own text, in English
   function errText(j, fm, target) { return j && j.code && STR.en['e_' + j.code] ? t('e_' + j.code, { f: fm || '', t: short(target || '') }) : (j && j.error) || t('e_unexpected'); }
 
   /* ---------- theme ---------- */
@@ -110,7 +136,7 @@
   $('theme').addEventListener('click', function () {
     var next = isDark() ? 'light' : 'dark';
     root.setAttribute('data-theme', next); try { localStorage.setItem('mtr-theme', next); } catch (e) {}
-    setTiles(); if (last || example) drawMap(last || example);
+    setTiles(); if (last || example) drawMap(last || example, true);
   });
 
   /* ---------- IP version ---------- */
@@ -128,14 +154,14 @@
   function chip(s, isRecent, tag) {
     var b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (isRecent ? ' recent' : ''); b.textContent = s;
     if (tag) { var g = document.createElement('span'); g.className = 'tag'; g.textContent = /^ex_/.test(tag) ? t(tag) : tag; b.appendChild(g); }
-    b.addEventListener('click', function () { host.value = s; start(s); }); return b;
+    b.addEventListener('click', function () { host.value = s; start(s, s.indexOf(':') >= 0 ? '' : null); }); return b;
   }
   function drawChips() {
     var c = $('chips'), r = recent();
     c.innerHTML = '<span>' + esc(r.length ? t('recent') : t('try')) + '</span>';
     if (r.length) r.forEach(function (s) { c.appendChild(chip(s, true)); });
     examples().filter(function (x) { return r.indexOf(x[0]) < 0; }).slice(0, r.length ? 3 : 6).forEach(function (x) { c.appendChild(chip(x[0], false, x[1])); });
-    drawMyIp();
+    drawMyIp(); runButtons(!!active);
   }
   var infoDone = false;
   function drawMyIp() {   // "Your IP address 2800:1e0:… ⧉ · IPv6 · AS7195 EdgeUno · Miami, US   [Trace my IP]"
@@ -212,30 +238,33 @@
   function story(d, lng) {
     var A = answered(d), L = A[A.length - 1], T = function (k, v) { return t(k, v, lng); };
     if (!L) return [];
+    var lead = [], path = [], detail = [];
     var src = d.source.geo, dstH = d.hops.filter(function (h) { return h.ip === d.ip; })[0], out = [];
     var from = src ? place(src) : location.host;
     var to = dstH && dstH.geo && place(dstH.geo);
+    if (d.stopped) lead.push(dstH ? T('sum_stopped_end') : T('sum_stopped', { from: from, n: L.hop, ms: ms(L.avg, lng) }));
     var unsure = dstH && to && weak(dstH.geo);
-    if (unsure) out.push(T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg, lng) }), T(dstH.geo.method === 'registered' ? 'dst_reg' : 'dst_est', { to: to }));
-    else if (dstH) out.push(to && to !== from ? T('sum_route', { from: from, to: to, target: d.target, ms: ms(dstH.avg, lng) }) : T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg, lng) }));
-    else out.push(T(d.ip === SRC.you ? 'sum_unreached_me' : 'sum_unreached', { from: from, n: L.hop, where: !L.geo ? L.ip : weak(L.geo) ? T('probably', { x: place(L.geo) }) : place(L.geo), ms: ms(L.avg, lng), target: d.target }));
-    if (dstH && dstH.loss > 0) out.push(T('dst_missed', { pct: Math.round(dstH.loss) }));
-    else if (dstH && dstH.loss === 0 && d.hops.some(function (h) { return h.loss > 0; })) out.push(T('mid_missed'));
+    if (unsure) lead.push(T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg, lng) }), T(dstH.geo.method === 'registered' ? 'dst_reg' : 'dst_est', { to: to }));
+    else if (dstH) lead.push(to && to !== from ? T('sum_route', { from: from, to: to, target: d.target, ms: ms(dstH.avg, lng) }) : T('sum_route_nogeo', { from: from, target: d.target, ms: ms(dstH.avg, lng) }));
+    else if (!d.stopped) lead.push(T(d.ip === SRC.you ? 'sum_unreached_me' : 'sum_unreached', { from: from, n: L.hop, where: !L.geo ? L.ip : weak(L.geo) ? T('probably', { x: place(L.geo) }) : place(L.geo), ms: ms(L.avg, lng), target: d.target }));
+    if (dstH && dstH.loss > 0) detail.push(T('dst_missed', { pct: Math.round(dstH.loss) }));
+    else if (dstH && dstH.loss === 0 && d.hops.some(function (h) { return h.loss > 0; })) detail.push(T('mid_missed'));
     var P = netPath(d), N = P.filter(function (x) { return x.as; }), X = P.filter(function (x) { return x.ix; });
-    if (N.length === 1) out.push(T('sum_nets_1', { a: asName(N[0].as) }));
-    else if (N.length === 2) out.push(T('sum_nets_2', { a: asName(N[0].as), b: asName(N[1].as) }));
-    else if (N.length > 2) out.push(T('sum_nets_n', { n: N.length, a: asName(N[0].as), b: asName(N[N.length - 1].as) }));
-    if (X.length) out.push(T('sum_ix', { ix: X.map(function (x) { return x.ix; }).join(', ') }));
+    if (N.length === 1) path.push(T('sum_nets_1', { a: asName(N[0].as) }));
+    else if (N.length === 2) path.push(T('sum_nets_2', { a: asName(N[0].as), b: asName(N[1].as) }));
+    else if (N.length > 2) path.push(T('sum_nets_n', { n: N.length, a: asName(N[0].as), b: asName(N[N.length - 1].as) }));
+    if (X.length) path.push(T('sum_ix', { ix: X.map(function (x) { return x.ix; }).join(', ') }));
     var C = d.hops.filter(function (h) { return h.cable; }).map(function (h) { var g = h.cable.guesses[0]; return (g.via || [g]).map(function (v) { return v.name; }).join(' + '); })
       .filter(function (x, i, a) { return a.indexOf(x) === i; });
-    if (C.length === 1) out.push(T('sum_sea', { cable: C[0] }));
-    else if (C.length > 1) out.push(T('sum_sea_n', { cables: C.slice(0, -1).join(', ') + T('and') + C[C.length - 1] }));
+    if (C.length === 1) path.push(T('sum_sea', { cable: C[0] }));
+    else if (C.length > 1) path.push(T('sum_sea_n', { cables: C.slice(0, -1).join(', ') + T('and') + C[C.length - 1] }));
     var efficiency = MenzilMetrics.efficiency(d);
-    if (efficiency && dstH.avg != null) {
-      out.push(T(unsure ? 'direct_note_if' : 'direct_note', { to: to, km: Math.round(efficiency.direct).toLocaleString(lng || lang),
+    if (efficiency && efficiency.direct >= 50 && dstH.avg != null) {   // as in verdict(): nothing to say about a nearby destination
+      detail.push(T(unsure ? 'direct_note_if' : 'direct_note', { to: to, km: Math.round(efficiency.direct).toLocaleString(lng || lang),
         floor: ms(efficiency.floor, lng) }));
     }
-    if (d.route && d.route.rpki === 'invalid') out.push(T('sum_rpki_bad'));
+    if (d.route && d.route.rpki === 'invalid') lead.push(T('sum_rpki_bad'));
+    out = lead.concat(path, detail); out.groups = [path, detail];
     return out;
   }
   /* One plain judgment: how close the destination latency is to light in fiber. */
@@ -273,8 +302,8 @@
     function line(get) { return cols.map(function (c, i) { var v = get(c); return c[2] ? (' '.repeat(w[i]) + v).slice(-w[i]) : (v + ' '.repeat(w[i])).slice(0, w[i]); }).join('  ').replace(/\s+$/, ''); }
     var src = d.source.geo ? d.source.geo.label : location.host;
     return ['Menzil traceroute to ' + d.target + (d.target !== d.ip ? ' (' + d.ip + ')' : ''),
-      'From ' + (d.source.ip || location.host) + ', ' + src + ' · ' + d.when + ' · ' + d.cycles + ' probes per hop · times in ms',
-      shareUrl(d) || 'Private trace', 'Networks: ' + pathText(d)].concat(routeText(d) ? ['Destination: ' + routeText(d)] : []).concat(summary.length ? ['Summary: ' + summary.join(' ')] : []).concat(['',
+      'From ' + (d.source.ip || location.host) + ', ' + src + ' · ' + d.when + ' · ' + (d.stopped ? 'stopped early, may be incomplete' : d.cycles + ' probes per hop') + ' · times in ms',
+      shareUrl(d) || (d.private ? 'Private trace' : 'Not saved'), 'Networks: ' + pathText(d)].concat(routeText(d) ? ['Destination: ' + routeText(d)] : []).concat(summary.length ? ['Summary: ' + summary.join(' ')] : []).concat(['',
       line(function (c) { return c[1]; })]).concat(R.map(function (r) { return line(function (c) { return r[c[0]]; }); })).concat(notes(d)).join('\n');
   }
   function notes(d) {   // English, like the rest of the report
@@ -291,7 +320,7 @@
   function mdNotes(N) { return N.length ? ['', '**Notes:**'].concat(N.slice(2).map(function (x) { return '- ' + x.trim(); })) : []; }
   function mdReport(d) {
     var summary = story(d, 'en'), R = rows(d);
-    return ['**Traceroute to `' + d.target + '`**' + (d.target !== d.ip ? ' (`' + d.ip + '`)' : '') + ' from ' + (d.source.geo ? d.source.geo.label : location.host) + (SRC.asn ? ', ' + SRC.asn : '') + ' · ' + d.when + (d.private ? ' · Private trace' : ' · [open map](' + shareUrl(d) + ')'), '',
+    return ['**Traceroute to `' + d.target + '`**' + (d.target !== d.ip ? ' (`' + d.ip + '`)' : '') + ' from ' + (d.source.geo ? d.source.geo.label : location.host) + (SRC.asn ? ', ' + SRC.asn : '') + ' · ' + d.when + (d.private ? ' · Private trace' : shareUrl(d) ? ' · [open map](' + shareUrl(d) + ')' : ' · stopped early'), '',
       '| # | Address | Host | Loss | Avg ms | Best / worst | ASN | Location |', '|--:|---|---|--:|--:|--:|---|---|']
       .concat(R.map(function (r) { return '| ' + [r.hop, '`' + r.ip + '`', r.name ? '`' + r.name + '`' : '', r.loss, r.avg, r.best ? r.best + ' / ' + r.worst : '', r.asn, r.loc].join(' | ') + ' |'; }))
       .concat(['', '**Networks:** ' + pathText(d)]).concat(routeText(d) ? ['', '**Destination:** ' + routeText(d)] : [])
@@ -299,12 +328,16 @@
   }
 
   /* ---------- toolbar ---------- */
+  var okToExport = null;
   document.querySelector('.toolbar').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-act]'); if (!b || !last) return;
     var a = b.getAttribute('data-act');
-    $('export').open = false;
-    if (a === 'preview') { $('report').open = true; $('report').scrollIntoView({ block: 'start' }); return; }
-    if (last.private && a !== 'again' && a !== 'dual' && !window.confirm(t('export_warning'))) return;
+    if ($('export').contains(b)) { $('export').querySelector('summary').focus({ preventScroll: true }); $('export').open = false; }   // the chosen item is about to disappear
+    if (a === 'preview') { $('report').open = true; $('report').querySelector('summary').focus({ preventScroll: true }); $('report').scrollIntoView({ block: 'start' }); return; }
+    if (last.private && okToExport !== last && a !== 'again' && a !== 'dual') {   // ask once per private trace
+      if (!window.confirm(t('export_warning'))) return;
+      okToExport = last;
+    }
     if (a === 'text') copy(textReport(last), t('t_text'));
     else if (a === 'md') copy(mdReport(last), t('t_md'));
     else if (a === 'link') copy(shareUrl(last), t('t_link'));
@@ -324,14 +357,29 @@
     if (e.key === 'Escape' && this.open) { this.open = false; this.querySelector('summary').focus(); }
     var items = [].slice.call(this.querySelectorAll('.menuitem')), i = items.indexOf(document.activeElement);
     if (this.open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+    if (this.open && (e.key === 'Home' || e.key === 'End')) { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
   });
+  $('export').querySelector('summary').addEventListener('click', function (e) { if (this.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
+  $('export').addEventListener('focusout', function (e) { if (e.relatedTarget && !this.contains(e.relatedTarget)) this.open = false; });
   $('export').addEventListener('toggle', function () { if (this.open) this.querySelector('.menuitem').focus(); });
 
   /* ---------- map ---------- */
+  function zoomName(a) { var s = t(a.classList.contains('leaflet-control-zoom-in') ? 'zoom_in' : 'zoom_out'); a.title = s; a.setAttribute('aria-label', s); }
   function ensureMap() {
     if (map) return;
-    map = L.map('map', { worldCopyJump: true, zoomControl: true, attributionControl: true, zoomSnap: 0.25 }).setView([15, -60], 2);
+    map = L.map('map', { worldCopyJump: true, zoomControl: true, attributionControl: true, zoomSnap: 0.25,
+      scrollWheelZoom: false, dragging: !matchMedia('(pointer: coarse)').matches }).setView([15, -60], 2);
+    map.on('dragstart zoomstart', function () { if (!fitting) offRoute(); });
+    /* The map must not trap the page: a plain wheel or one finger scrolls past it, Ctrl/⌘ + wheel or two fingers move the map. */
+    $('map').addEventListener('wheel', function (e) {
+      if (e.ctrlKey || e.metaKey) { map.scrollWheelZoom.enable(); return; }
+      map.scrollWheelZoom.disable();
+      if (!e.target.closest('.leaflet-popup')) mapHint(t('zoom_hint', { key: /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl' }));
+    }, { capture: true, passive: true });
+    $('map').addEventListener('touchmove', function (e) { if (e.touches.length === 1 && !map.dragging.enabled() && !e.target.closest('.leaflet-popup')) mapHint(t('touch_hint')); }, { passive: true });
+    $('map').addEventListener('keydown', function (e) { if (/^Arrow/.test(e.key) && e.target === this) offRoute(); });
     map.on('zoomend', function () { if (pinGroups) drawPins(); });   // pins that overlapped may now have room, or the reverse
+    document.querySelectorAll('.leaflet-control-zoom a').forEach(zoomName);
     setTiles(); layer = L.layerGroup().addTo(map);
   }
   function arc(a, b) {   // gentle curve between two points, so overlapping legs stay readable
@@ -340,16 +388,35 @@
     for (var s = 0; s <= 1.0001; s += 0.05) pts.push([(1 - s) * (1 - s) * a[0] + 2 * (1 - s) * s * cy + s * s * b[0], (1 - s) * (1 - s) * a[1] + 2 * (1 - s) * s * cx + s * s * b[1]]);
     return pts;
   }
+  function mapHint(s) { var el = $('maphint'); el.textContent = s; el.classList.add('on'); clearTimeout(mapHint.t); mapHint.t = setTimeout(function () { el.classList.remove('on'); }, 1200); }
+  var fitting = 0;
+  function settle() { clearTimeout(fitting); fitting = setTimeout(function () { fitting = 0; }, 700); $('whole').hidden = true; }   // the page, not the visitor, is moving the map
+  function offRoute() { $('whole').hidden = !!last && last.type === 'start'; }   // the view has left the route: offer the way back
   function fitRoute(bounds) {   // as close as the pins and the legend allow, and never so far out that the world repeats
     var size = map.getSize(), side = Math.min(70, size.x * .12), foot = size.x < 600 ? 95 : 65;   // the legend wraps on phones
-    map.setMinZoom(0);
-    var fit = map.getBoundsZoom(bounds, false, L.point(side * 2, 45 + foot));
+    settle(); map.setMinZoom(0);
+    var fit = map.getBoundsZoom(bounds, false, L.point(side + (size.x < 600 ? 78 : side), 45 + foot));
     map.setMinZoom(Math.min(fit, Math.ceil(Math.log2(size.x / 256) * 4) / 4));
-    map.fitBounds(bounds, { paddingTopLeft: [side, 45], paddingBottomRight: [side, foot], maxZoom: 6 });
+    map.fitBounds(bounds, { paddingTopLeft: [size.x < 600 ? 78 : side, 45], paddingBottomRight: [side, foot], maxZoom: 6 });
   }
 
   /* ---------- pins: places too close to tell apart at this zoom share one pin ---------- */
   var pinGroups = null, openHop = null;
+  /* One hop can be picked, from its row or its pin. The row and the popup line stay marked until the popup closes. */
+  var picked = null, marked = [], redrawing = false;
+  function markHops(hops) {
+    marked = hops;
+    document.querySelectorAll('#tbody tr, .leaflet-popup [data-hop]').forEach(function (el) {
+      var on = hops.indexOf(Number(el.getAttribute('data-hop'))) >= 0;
+      el.classList.toggle('picked', on); if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || openHop == null || $('export').open) return;
+    var row = document.querySelector('#tbody tr.picked button.hopnum'), inMap = $('map').contains(document.activeElement);
+    map.closePopup(); if (inMap && row) row.focus({ preventScroll: true });
+  });
+  $('whole').addEventListener('click', function () { $('map').focus({ preventScroll: true }); this.hidden = true; map.closePopup(); if (drawMap.pts && drawMap.pts.length > 1) fitRoute(L.latLngBounds(drawMap.pts)); else if (drawMap.pts && drawMap.pts.length) { settle(); map.setView(drawMap.pts[0], 5); } });
   function hopOf(n) { return n.src ? 0 : n.hop; }
   function pinLabel(items) {   // S · 1, 3 · 4, 9–12: a dash only for hops in an unbroken row
     var out = [], i = 0;
@@ -377,35 +444,43 @@
     return C.sort(function (a, b) { return ends(a) - ends(b); });
   }
   function drawPins() {
-    var reopen = openHop; openHop = null;
+    var reopen = openHop; redrawing = true; openHop = null;
     Object.keys(markersByHop).forEach(function (h) { layer.removeLayer(markersByHop[h]); });
     markersByHop = {}; pins = [];
     clusterPins().forEach(function (c) {
       var isSrc = c.items.some(function (n) { return n.src; }), isDst = c.items.some(function (n) { return n.ip === pinGroups.target; });
-      var kind = isSrc && isDst ? 'both' : isSrc ? 'src' : isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'dst weak' : 'dst') : c.items.every(function (n) { return weak(n.geo); }) ? 'weak' : 'hop';
+      var kind = isSrc && isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'both weak' : 'both') : isSrc ? 'src' : isDst ? (c.items.some(function (n) { return n.ip === pinGroups.target && weak(n.geo); }) ? 'dst weak' : 'dst') : c.items.every(function (n) { return weak(n.geo); }) ? 'weak' : 'hop';
       var icon = L.divIcon({ className: '', html: '<div class="pin' + (kind === 'hop' ? '' : ' ' + kind) + '">' + esc(c.text) + '</div>', iconSize: [0, 0] });
       var html = c.places.map(function (g) {
         return '<b>' + esc(locationLabel(g.items[0].geo)) + '</b><br>' + g.items.map(function (n) {
-          return esc(n.src ? t('p_start') : t('p_hop', { n: n.hop })) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '');
+          return '<span data-hop="' + hopOf(n) + '">' + esc(n.src ? t('p_start') : t('p_hop', { n: n.hop })) + ' · <code>' + esc(n.ip) + '</code>' + (n.avg != null ? ' · ' + ms(n.avg) + ' ms' : '') + ' ' + methodTag(n.geo) + (n.name ? '<br><small class="dim">' + esc(n.name) + '</small>' : '') + '</span>';
         }).join('<br>');
-      }).join('<hr>');
+      }).join('<hr>') + '<button type="button" class="totable">' + esc(t('in_table')) + '</button>';
       pins.push({ at: c.at, text: c.text, kind: kind });
       var name = c.places.map(function (g) {
         return g.items.map(function (n) { return n.src ? t('p_start') : t('p_hop', { n: n.hop }); }).join(', ') + ' · ' + locationLabel(g.items[0].geo).replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim();
       }).join('; ');
       var m = L.marker(c.at, { icon: icon, riseOnHover: true, title: name, zIndexOffset: isSrc || isDst ? 1000 : 0 }).bindPopup(html, { maxWidth: Math.min(360, map.getSize().x - 70), maxHeight: 260 }).addTo(layer);
-      m.on('popupopen', function () { openHop = hopOf(c.items[0]); }).on('popupclose', function () { openHop = null; });
+      m.on('popupopen', function () {
+        var all = c.items.map(hopOf); openHop = all[0]; markHops(all.indexOf(picked) >= 0 ? [picked] : all);
+        var go = m.getPopup().getElement().querySelector('.totable');
+        go.onclick = function () { var b = document.querySelector('#tbody tr[data-hop="' + marked[0] + '"] button.hopnum'); scrollTo(b, 'center'); b.focus({ preventScroll: true }); };
+      }).on('popupclose', function () { if (redrawing) return; openHop = picked = null; markHops([]); });
       var el = m.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', name); }
       c.items.forEach(function (n) { markersByHop[hopOf(n)] = m; });
     });
+    if (picked != null) reopen = picked;
     if (reopen != null && markersByHop[reopen]) markersByHop[reopen].openPopup();
+    redrawing = false;
   }
   function flashPin(hop) {
     var el = markersByHop[hop] && markersByHop[hop].getElement(), pin = el && el.querySelector('.pin');
     if (pin) { pin.classList.remove('flash'); void pin.offsetWidth; pin.classList.add('flash'); }
   }
   function drawMap(d, keepView) {
-    ensureMap(); pinGroups = null; openHop = null; layer.clearLayers(); routeSegs = [];
+    ensureMap(); pinGroups = null; redrawing = true; layer.clearLayers(); redrawing = false;
+    if (!keepView) { picked = openHop = null; markHops([]); }
+    routeSegs = [];
     var live = d.type === 'start';
     var css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim(), accent2 = css.getPropertyValue('--accent2').trim();
     var nodes = [{ hop: 0, ip: d.source.ip, geo: d.source.geo, src: true }].concat(d.hops);
@@ -446,14 +521,15 @@
     var box = $('map').clientWidth + 'x' + $('map').clientHeight;
     if (keepView === 'grow') keepView = path === drawMap.path && !drawMap.timer;
     if (box !== drawMap.box) keepView = false;
-    drawMap.path = path; drawMap.box = box;
+    drawMap.path = path; drawMap.box = box; drawMap.pts = pts;
+    if (d.type === 'start') $('whole').hidden = true;
     if (!keepView) {
       clearTimeout(drawMap.timer);
       drawMap.timer = setTimeout(function () {
         drawMap.timer = null;
         map.invalidateSize();
         if (pts.length > 1) fitRoute(L.latLngBounds(pts));
-        else if (pts.length) map.setView(pts[0], 5);
+        else if (pts.length) { settle(); map.setView(pts[0], 5); }
       }, 30);
     }
     return pts;
@@ -487,8 +563,8 @@
         var both, q = map.latLngToContainerPoint(p.at), w = Math.max(28, x.measureText(p.text).width + 18);
         if (q.x < -w || q.y < -20 || q.x > W + w || q.y > H + 20) return;
         rrect(x, q.x - w / 2, q.y - 14, w, 28, 14);
-        if (p.kind === 'both') { both = x.createLinearGradient(q.x - w / 2, 0, q.x + w / 2, 0); both.addColorStop(.5, v('--ok-fill')); both.addColorStop(.5, v('--warn')); }
-        var faint = / ?weak$/.test(p.kind), edge = p.kind === 'dst weak' ? v('--warn-ink') : v('--accent');
+        if (/^both/.test(p.kind)) { both = x.createLinearGradient(q.x - w / 2, 0, q.x + w / 2, 0); both.addColorStop(.5, v('--ok-fill')); both.addColorStop(.5, v('--warn')); }
+        var faint = /weak$/.test(p.kind) && !both, edge = p.kind === 'dst weak' ? v('--warn-ink') : v('--accent');
         x.fillStyle = both || (faint ? v('--panel') : p.kind === 'src' ? v('--ok-fill') : p.kind === 'dst' ? v('--warn') : v('--accent')); x.fill();
         x.setLineDash(faint ? [4, 3] : []); x.strokeStyle = faint ? edge : '#fff'; x.lineWidth = 2; x.stroke(); x.setLineDash([]);
         x.fillStyle = faint ? edge : v('--on-fill'); x.fillText(p.text, q.x, q.y + .5);
@@ -497,7 +573,7 @@
       x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.fillStyle = v('--ink'); x.font = '600 14px system-ui, sans-serif';
       x.fillText('Traceroute to ' + last.target + (last.target !== last.ip ? ' (' + last.ip + ')' : '') + ' from ' + (last.source.geo ? last.source.geo.label : location.host), 14, H + 24);
       x.fillStyle = v('--muted'); x.font = '12px system-ui, sans-serif';
-      x.fillText(last.when + ' · ' + shareUrl(last) + ' · Map © OpenStreetMap contributors · Menzil', 14, H + 44);
+      x.fillText([last.when, shareUrl(last), 'Map © OpenStreetMap contributors', 'Menzil'].filter(Boolean).join(' · '), 14, H + 44);
       c.toBlob(function (b) {
         if (!b) return toast(t('image_failed'));
         var u = URL.createObjectURL(b), a = document.createElement('a');
@@ -556,18 +632,24 @@
     lines.push(t('avg_rtt') + ' ' + (ms(c.oldMs) || '—') + ' → ' + (ms(c.newMs) || '—') + ' ms');
     return lines.join(' · ');
   }
+  var cleared = null;   // what Clear removed, until another result opens
   function drawTimeline(d, c) {
+    if (cleared && cleared.id !== d.id) cleared = null;
+    $('clearHistory').textContent = t(cleared ? 'undo' : 'forget');
+    $('transport').hidden = $('frame').hidden = !!cleared;
+    if (cleared) { $('machine').hidden = false; $('changes').textContent = t('cleared'); return; }
     frames = Journey.timeline(records, d);
     frameIndex = frames.findIndex(function (x) { return x.id === d.id; });
     $('machine').hidden = frameIndex < 0 || d.ip === SRC.you || frames.length < 2;
     if ($('machine').hidden) return;
     $('frame').textContent = (frameIndex + 1) + ' / ' + frames.length + ' · ' + localTime(d.time);
-    $('transport').hidden = frames.length < 2;
-    $('scrub').max = frames.length - 1; $('scrub').value = frameIndex;
+    $('scrub').max = frames.length - 1; $('scrub').value = frameIndex; $('scrub').setAttribute('aria-valuetext', $('frame').textContent);
+    var at = document.activeElement;
     $('backFrame').disabled = frameIndex === 0;
     $('nextFrame').disabled = frameIndex === frames.length - 1;
+    if (at && at.disabled && $('transport').contains(at)) $('scrub').focus({ preventScroll: true });   // the last step turned this button off
     $('play').textContent = t(playing ? 'pause' : 'play');
-    $('changes').textContent = frames.length < 2 ? t('history_hint') : changes(d, c);
+    $('changes').textContent = frameIndex === 0 && !c ? t('tm_first') : changes(d, c);
   }
   function stopReplay() {
     generation++; playing = false; clearTimeout(playTimer);
@@ -593,7 +675,7 @@
       d.when = utc(d.time); host.value = d.target;
       visit(d, '?r=' + d.id + (cmpWith ? '&vs=' + cmpWith.id : ''), false);
       render(d, false);
-      setStatus(t('saved', { t: d.target, when: localTime(d.time) }));
+      setStatus(function () { return t('saved', { t: d.target, when: localTime(d.time) }); });
       if (playing && i + 1 < frames.length) playTimer = setTimeout(function () { seek(i + 1, true); }, 3200);
       else stopReplay();
     } catch (_) {
@@ -611,20 +693,23 @@
   });
   $('clearHistory').addEventListener('click', function () {
     stopReplay();
+    if (cleared) { records = cleared.records; cleared = null; persistHistory(); drawTimeline(last, comparison(last, cmpWith)); return; }
+    cleared = { id: last.id, records: records };
     var ids = new Set(frames.map(function (f) { return f.id; }));
     records = records.filter(function (x) { return !ids.has(x.id); });
     persistHistory(); drawTimeline(last);
   });
 
   /* ---------- summary + table ---------- */
-  function pageTitle(d) { return d.private ? baseTitle : d.target + ' · ' + t(d.hops.length === 1 ? 'n_hops_one' : 'n_hops', { n: d.hops.length }) + ' · Menzil'; }
+  function pageTitle(d) { return d.private ? baseTitle : d.target + ' · ' + t('n_hops', { n: d.hops.length }) + ' · Menzil'; }
   function render(d, again) {
     d.hops.forEach(function (h) { if (!h.ip) { h.avg = h.best = h.worst = null; } });
-    last = d; results.hidden = false; results.classList.remove('example'); root.classList.add('compact'); $('backhop').hidden = true;
+    if (d !== last) { picked = openHop = null; marked = []; }
+    last = d; results.hidden = false; $('skip').hidden = d.type === 'start'; results.classList.remove('example'); root.classList.add('compact'); $('backhop').hidden = true;
     var live = d.type === 'start';
     results.classList.toggle('live', live);
     var pts = drawMap(d, again);
-    if (live) return;
+    if (live) { drawLive(d); return; }
 
     var C = comparison(d, cmpWith);
     document.title = pageTitle(d);
@@ -637,33 +722,54 @@
     $('txt').textContent = $('report').open ? textReport(d) : '';
   }
 
+  function drawLive(d) {
+    $('livelist').innerHTML = d.hops.map(function (h) {
+      return '<li><span class="hopnum' + (h.ip ? h.ip === d.ip ? ' dst' : '' : ' none') + '">' + h.hop + '</span><span>' + (h.ip ? esc(h.geo ? locationLabel(h.geo) : h.ip) + (h.geo ? '<small>' + esc(h.ip) + '</small>' : '') : '<span class="dim">' + esc(t('no_reply')) + '</span>') + '</span><b>' + (h.avg != null ? ms(h.avg) + ' ms' : '') + '</b></li>';
+    }).join('');
+  }
+
   /* The empty page shows a saved trace, so a first visitor sees what they will get. */
   var example = null;
   function drawExample(keep) {
-    $('excap').textContent = t('example', { from: place(example.source.geo), to: example.target });
+    $('extext').textContent = t('example', { from: place(example.source.geo), to: example.target });
     drawMap(example, keep);
   }
+  function loadExample() {
+    if (example) return Promise.resolve(example);
+    return fetch('example.json').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (d) { d.example = true; d.when = utc(d.time); return example = d; });
+  }
+  function openExample(push) {
+    loadExample().then(function (d) {
+      cmpWith = null; host.value = d.target; visit(d, '?example=1', push); render(d, false);
+      setStatus(function () { return t('example', { from: place(d.source.geo), to: d.target }); });
+      scrollTo($('story'), 'start'); if (push) $('story').focus({ preventScroll: true });
+    }).catch(function () { showHome(); setStatus(function () { return t('e_unreachable'); }, true); });
+  }
+  $('seeall').addEventListener('click', function () { openExample(true); });
+  function toHops() { $('hops-h').focus({ preventScroll: true }); scrollTo($('hops-h'), 'start'); }
+  $('skip').addEventListener('click', toHops); $('tohops').addEventListener('click', toHops);
   function showHome() {
-    last = null; cmpWith = null; results.className = 'results example'; root.classList.remove('compact');
+    last = null; cmpWith = null; $('skip').hidden = true; results.className = 'results example'; root.classList.remove('compact');
     document.title = baseTitle; $('backhop').hidden = true;
     results.hidden = false;
     if (example) return drawExample(false);
-    fetch('example.json').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
-      .then(function (d) { example = d; if (!last) drawExample(false); })
+    loadExample().then(function () { if (!last) drawExample(false); })
       .catch(function () { if (!last) results.hidden = true; });
   }
 
   function drawSummary(d, pts) {
-    document.querySelector('[data-act="link"]').hidden = !!d.private;
+    document.querySelector('[data-act="link"]').hidden = !shareUrl(d);
     $('dual').hidden = $('fam').hidden || d.target.includes(':') || /^[0-9.]+$/.test(d.target);
     $('dual').textContent = t('dual', { v: d.ip.includes(':') ? 4 : 6 });
     var dist = 0; for (var i = 1; i < pts.length; i++) dist += km(pts[i - 1], pts[i]);
     var lastH = d.hops[d.hops.length - 1] || {}, reached = lastH.ip === d.ip, eff = MenzilMetrics.efficiency(d), tiles = [];
-    function tile(key, value, unit, hint) {
-      tiles.push('<div><div class="k">' + esc(t(key)) + '</div><div class="v">' + esc(value) + ' <small>' + esc(unit) + '</small></div>' + (hint ? '<div class="why">' + esc(t(hint)) + '</div>' : '') + '</div>');
+    function tile(key, value, unit, hint, vars) {
+      tiles.push('<div><div class="k">' + esc(t(key)) + '</div><div class="v">' + esc(value) + ' <small>' + esc(unit) + '</small></div>' + (hint ? '<div class="why">' + esc(t(hint, vars)) + '</div>' : '') + '</div>');
     }
-    tile('k_hops', d.hops.length, t(reached ? 'reached' : 'not_reached'));
-    if (eff && eff.extra != null) tile('extra', (eff.extra >= 0 ? '+' : '−') + ms(Math.abs(eff.extra)), 'ms', weak(MenzilMetrics.destination(d).geo) ? 'hint_extra_est' : 'hint_extra');
+    if (reached && lastH.avg != null) tile('th_avg', ms(lastH.avg), 'ms', lastH.loss == null ? '' : 'lost_pct', { pct: Math.round(lastH.loss) });
+    else tile('k_hops', d.hops.length, t('not_reached'));
+    if (eff && eff.extra != null && eff.direct >= 50) tile('extra', (eff.extra >= 0 ? '+' : '−') + ms(Math.abs(eff.extra)), 'ms', weak(MenzilMetrics.destination(d).geo) ? 'hint_extra_est' : 'hint_extra');
     if (reached && lastH.jitter != null) tile('jitter_label', ms(lastH.jitter), 'ms', 'hint_jitter');
     if (pts.length > 1) tile('mapped', Math.round(dist).toLocaleString(lang), 'km', 'hint_mapped');
     $('summary').innerHTML = tiles.join('');
@@ -681,15 +787,19 @@
     }).join('<i>→</i>');
     var R = d.route, routeEl = $('route');
     routeEl.hidden = !R;
-    if (R) routeEl.innerHTML = '<h2 class="k">' + esc(t('k_route')) + '</h2><span>' + esc(t('route_line', { prefix: R.prefix, as: 'AS' + R.asn + (R.holder ? ' ' + asName(R.holder) : '') })) + '</span>' +
+    var same = R && P.filter(function (x) { return x.as && x.as.split(' ')[0] === 'AS' + R.asn && x.as.indexOf(' ') > 0; })[0];   // one name per network on the page
+    if (R) routeEl.innerHTML = '<h2 class="k">' + esc(t('k_route')) + '</h2><span>' + esc(t('route_line', { prefix: R.prefix, as: same ? same.as : 'AS' + R.asn + (R.holder ? ' ' + asName(R.holder) : '') })) + '</span>' +
       '<span class="rpki rpki-' + esc(R.rpki) + '">' + esc(t('rpki_' + R.rpki)) + '</span>' +
       '<small class="dim">' + esc(t('rpki_' + R.rpki + '_t')) + ' <a href="https://stat.ripe.net/' + encodeURIComponent(R.prefix) + '" target="_blank" rel="noopener">RIPEstat ↗</a></small>';
     var S = story(d), storyEl = $('story');
     storyEl.hidden = false;
+    var lead = S.slice(0, S.length - (S.groups || []).reduce(function (n, g) { return n + g.length; }, 0)), more = (S.groups || []).filter(function (g) { return g.length; });
     var V = verdict(d), A = lastAnswered(d), rtt = esc(ms(A.avg) + ' ms');
     storyEl.innerHTML = '<h2><span class="k">' + esc(t('k_story')) + '</span> <span class="tgt">' + esc(d.target) + '</span>' +
       (d.target !== d.ip ? ' <small>' + esc(d.ip) + '</small>' : '') + (V ? ' <span class="verdict v-' + V.kind + '">' + esc(V.text) + '</span>' : '') + '</h2>' +
-      '<p>' + (S.length ? esc(S.join(' ')).replace(rtt, '<b>' + rtt + '</b>') : esc(t('not_reached'))) + '</p>';
+      (d.time ? '<div class="ran">' + esc(t('ran', { when: localTime(d.time) })) + ' · <b>' + esc(age(d.time)) + '</b></div>' : '') +
+      '<p>' + (S.length ? esc(lead.join(' ')).replace(rtt, '<b>' + rtt + '</b>') : esc(t('not_reached'))) + '</p>' +
+      (more.length ? '<div class="more">' + more.map(function (g) { return '<p>' + esc(g.join(' ')) + '</p>'; }).join('') + '</div>' : '');
   }
 
   function drawComparison(d, C) {
@@ -720,13 +830,14 @@
     var J = jumps(d), O = {}; if (C && C.old.ip === d.ip) C.old.hops.forEach(function (h) { O[h.hop] = h; });
     var maxAvg = Math.max.apply(null, d.hops.map(function (h) { return h.avg || 0; }).concat([1]));
     var tb = $('tbody'); tb.innerHTML = '';
-    $('probes').textContent = d.cycles ? t('probes_n', { n: d.cycles }) : '';
+    $('probes').textContent = [t('n_hops', { n: d.hops.length }), d.cycles && !d.stopped && t('probes_n', { n: d.cycles })].filter(Boolean).join(' · ');
     [{ hop: 0, ip: d.source.ip, geo: d.source.geo, as: d.source.geo && d.source.geo.as, src: true }].concat(d.hops).forEach(function (n) {
       var tr = document.createElement('tr'), noReply = !n.ip, isDst = !n.src && n.ip === d.ip;
-      var num = '<span class="hopnum' + (n.src ? ' src' : noReply ? ' none' : isDst ? ' dst' : '') + '">' + (n.src ? 'S' : n.hop) + '</span>';
+      var onMap = n.geo && n.geo.lat != null, cls = 'hopnum' + (n.src ? ' src' : noReply ? ' none' : isDst ? ' dst' : ''), label = n.src ? 'S' : n.hop;
+      var num = onMap ? '<button type="button" class="' + cls + '" aria-label="' + esc(t(n.src ? 'show_start' : 'show_hop', { n: n.hop })) + '">' + label + '</button>' : '<span class="' + cls + '">' + label + '</span>';
       var addr = noReply ? '<span class="dim">' + esc(t('no_reply')) + '</span>' : '<span class="ip">' + esc(n.ip) + '<button class="cp" type="button" data-copy="' + esc(n.ip) + '" title="' + esc(t('copy_addr')) + '" aria-label="' + esc(t('copy_addr')) + ' ' + esc(n.ip) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span>' + (n.name ? '<div class="name">' + esc(n.name) + '</div>' : '');
       var loc = n.geo ? '<span class="loc">' + esc(locationLabel(n.geo)) + '</span>' + methodTag(n.geo) : (n.ip && n.public === false ? '<span class="dim">' + esc(t('private')) + '</span>' : '<span class="dim">—</span>');
-      if (!d.private && !n.src && n.ip && n.public) loc += ' <a class="wrong" href="' + esc(wrongUrl(d, n)) + '" target="_blank" rel="noopener" title="' + esc(t('wrong_title')) + '">' + esc(t('wrong')) + '</a>';
+      if (shareUrl(d) && !n.src && n.ip && n.public) loc += ' <a class="wrong" href="' + esc(wrongUrl(d, n)) + '" target="_blank" rel="noopener" title="' + esc(t('wrong_title')) + '">' + esc(t('wrong')) + '</a>';
       var note = why(n); if (note) loc += '<div class="why">' + esc(note) + '</div>';
       if (!n.src && J[n.hop]) loc += '<div class="jump">' + esc(jumpText(J[n.hop])) + '</div>';
       if (!n.src && n.ix) loc += '<div class="ixnote">⇄ ' + esc(t('ix_hop', { ix: n.ix.name, city: n.ix.city })) + '</div>';
@@ -737,26 +848,27 @@
       // red only when the loss carries on past this hop; a router that just ignores probes is not a fault
       var passes = d.hops.some(function (h) { return h.hop > n.hop && h.ip && (!n.ip || h.loss === 0); });
       var lossCls = n.src || !(n.loss > 0) ? '' : passes ? ' dim' : ' loss-bad';
-      tr.setAttribute('role', 'row');
-      tr.innerHTML = '<td role="cell" class="c-num">' + num + '</td><td role="cell" class="c-addr">' + addr + '</td><td role="cell" class="c-loc">' + loc + '</td><td role="cell" class="hide-sm dim">' + esc(n.as || n.asn || '') + '</td>' +
-        '<td role="cell" data-l="' + esc(t('th_loss')) + '" class="num c-loss' + lossCls + '"' + (lossCls === ' dim' ? ' title="' + esc(t('loss_ok')) + '"' : '') + '>' + (n.src || n.loss == null ? '' : n.loss.toFixed(0) + '%') + '</td>' +
-        '<td role="cell" class="num c-lat">' + lat + '</td><td role="cell" class="num hide-sm dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
-      if (n.geo && n.geo.lat != null) {
-        var show = function () {
+      tr.setAttribute('role', 'row'); tr.setAttribute('data-hop', hopOf(n));
+      tr.innerHTML = '<td role="cell" class="c-num">' + num + '</td><td role="cell" class="c-addr">' + addr + '</td><td role="cell" class="c-loc">' + loc + '</td><td role="cell" class="c-net dim">' + esc(n.as || n.asn || '') + '</td>' +
+        '<td role="cell" data-l="' + esc(t('th_loss')) + '" class="num c-loss' + lossCls + '"' + (lossCls === ' dim' ? ' title="' + esc(t('loss_ok')) + '"' : '') + '>' + (n.src || n.loss == null ? (d.stopped && n.ip ? '—' : '') : n.loss.toFixed(0) + '%') + '</td>' +
+        '<td role="cell" class="num c-lat">' + lat + '</td><td role="cell" data-l="' + esc(t('th_bw')) + '" class="num c-bw dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
+      if (onMap) {
+        var show = function (byKey) {
           var hop = hopOf(n), at = markersByHop[hop].getLatLng();
-          markersByHop[hop].openPopup(); openHop = hop;
+          markersByHop[hop].openPopup(); openHop = picked = hop; markHops([hop]);
+          offRoute(); say(t('shown_hop', { hop: n.src ? t('p_start') : t('p_hop', { n: n.hop }), place: n.geo.label }));
           map.once('moveend', function () { flashPin(hop); });
           map.flyTo(at, Math.max(map.getZoom(), 4), { duration: .6 });
           if (matchMedia('(min-width: 1360px)').matches) return;   // the map is already beside the table
-          $('backhop').hidden = false; $('backhop').onclick = function () { this.hidden = true; scrollTo(tr, 'center'); tr.focus({ preventScroll: true }); };
-          scrollTo($('map'), 'center');
+          $('backhop').hidden = false; $('backhop').onclick = function () { this.hidden = true; scrollTo(tr, 'center'); tr.querySelector('button.hopnum').focus({ preventScroll: true }); };
+          scrollTo($('map'), 'center'); if (byKey) $('backhop').focus({ preventScroll: true });
         };
-        tr.className = 'clickable'; tr.tabIndex = 0;
-        tr.addEventListener('click', function (e) { if (e.target.closest('.cp, .wrong')) return; show(); });
-        tr.addEventListener('keydown', function (e) { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(); } });
+        tr.className = 'clickable';
+        tr.addEventListener('click', function (e) { if (e.target.closest('.cp, a')) return; show(e.detail === 0); });
       }
       tb.appendChild(tr);
     });
+    if (marked.length) markHops(marked);
   }
   $('report').addEventListener('toggle', function () {
     if (this.open && last && last.type !== 'start') $('txt').textContent = textReport(last);
@@ -766,14 +878,15 @@
   /* ---------- run ---------- */
   var timer = null;
   function progress(on) {
-    document.querySelectorAll('.toolbar button').forEach(function (b) { b.disabled = on; });
+    runButtons(on);
     document.querySelector('.toolbar').classList.toggle('busy', on); if (on) $('export').open = false;
+    $('export').querySelector('summary').setAttribute('aria-disabled', on);
     clearInterval(timer); clearTimeout(progress.t); var bar = prog.querySelector('i');
     if (!on) { bar.style.width = '100%'; progress.t = setTimeout(function () { prog.classList.remove('on'); bar.style.width = '0'; }, 300); return; }
     prog.classList.add('on'); var t0 = Date.now();
     timer = setInterval(function () { var s = (Date.now() - t0) / 1000; bar.style.width = $('livefill').style.width = Math.min(95, s / 12 * 100) + '%';
       var now = liveN ? t('live_hops', { n: liveN }) : solving && hardPow ? t('pow_harder') : s < 7 ? t('sending', { t: current }) : s < 11 ? t('locating') : t('almost');
-      if (statusEl.textContent !== now) statusEl.textContent = now;
+      if (statusEl.textContent !== now) { statusEl.textContent = now; note(now); }
       if ($('livetext').textContent !== now) $('livetext').textContent = now; }, 250);
   }
   /* ---------- browser check: a small proof-of-work puzzle instead of a CAPTCHA ---------- */
@@ -800,12 +913,17 @@
   }
   var hardPow = false, solving = false, coolTimer = null;
   function cooldown(msg, secs) {   // a limit was hit: count down, then let the visitor try again
-    clearInterval(coolTimer); go.disabled = true; say(msg);
+    clearInterval(coolTimer); if (document.activeElement === go) statusEl.focus({ preventScroll: true });
+    go.disabled = true; coolShown = true; say(msg());
     var end = Date.now() + secs * 1000;
     function tick() {
       var left = Math.ceil((end - Date.now()) / 1000);
-      if (left <= 0) { clearInterval(coolTimer); coolTimer = null; go.disabled = false; setStatus(t('ready_again')); return; }
-      setStatus(msg + ' ' + t('retry_in', { s: left >= 120 ? t('min', { n: Math.ceil(left / 60) }) : t('sec', { n: left }) }), true, true);
+      function text() { return msg() + ' ' + t('retry_in', { s: left >= 120 ? t('min', { n: Math.ceil(left / 60) }) : t('sec', { n: left }) }); }
+      function ready() { return t('ready_again'); }
+      var mine = coolShown || !last, done = left <= 0; besideResult = true;
+      if (done) { clearInterval(coolTimer); coolTimer = null; go.disabled = false; runButtons(!!active); }
+      if (mine) { setStatus(done ? ready : text, !done, !done); coolShown = true; }
+      else note(done ? ready() : text(), !done);   // another result opened meanwhile: leave its status line alone
     }
     tick(); coolTimer = setInterval(tick, 1000);
   }
@@ -813,8 +931,8 @@
     const response = await fetch(url, { signal });
     if (onPart && /ndjson/.test(response.headers.get('content-type') || '') && response.body)
       return readStream(response, onPart, signal);
-    const j = await response.json().catch(() => ({ error: t('e_unexpected') }));
-    return { ok: response.ok, j };
+    const j = await response.json().catch(() => null);
+    return { ok: response.ok && !!j, j: j || {} };
   }
   function readStream(r, onPart, signal) {   // newline-delimited JSON: start, hops..., then done or error
     var rd = r.body.getReader(), dec = new TextDecoder(), buf = '', part = null;
@@ -839,8 +957,8 @@
     return step();
   }
   function show(d, msg) {
-    d.when = utc(d.time || (Date.now() / 1000 - (d.age || 0)));
-    setStatus(d.private ? msg : msg + ' ' + t('tail'));
+    d.time = d.time || Date.now() / 1000 - (d.age || 0); d.when = utc(d.time);
+    setStatus(function () { return d.private ? msg() : msg() + ' ' + t('tail'); });
     record(d);
     render(d, liveN ? 'grow' : false);
     if (!d.private && d.target !== SRC.you) remember(d.target);
@@ -850,48 +968,57 @@
   function scrollTo(el, block) { el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: block }); }
 
   /* ---------- browser history: each trace is one step, and Back shows it again without new probes ---------- */
-  var seen = new Map(), opening = 0;
+  var seen = new Map(), opening = 0, step = history.state && history.state.n || 0;
   function visit(d, url, push) {
     var k = Date.now().toString(36) + Math.random().toString(36).slice(2);
-    seen.set(k, { d: d, cmp: cmpWith });
+    seen.set(k, { d: d, cmp: cmpWith }); besideResult = false;
     if (d.id && new URL(url, location.href).href === location.href) push = false;
-    history[push ? 'pushState' : 'replaceState']({ k: k }, '', url);
+    if (push) step++;
+    history[push ? 'pushState' : 'replaceState']({ k: k, n: step }, '', url);
   }
   window.addEventListener('popstate', function (e) {
-    var s = e.state && seen.get(e.state.k), q = new URLSearchParams(location.search);
+    var s = e.state && seen.get(e.state.k), q = new URLSearchParams(location.search), n = e.state && e.state.n || 0;
+    var onStop = [$('runstop'), $('livestop')].indexOf(document.activeElement) >= 0, back = active && n < step;
     if (active) active.abort();
-    active = null; opening++; stopReplay(); idle();
+    active = null; opening++; stopReplay(); idle(); besideResult = false;
+    if (onStop) go.focus({ preventScroll: true });
+    if (back) { history.forward(); return; }   // Back during a trace only cancels it: return to the result it started from
+    step = n;
     if (s) {
       cmpWith = s.cmp; host.value = s.d.target; render(s.d, false);
-      setStatus(s.d.id ? t('saved', { t: s.d.target, when: localTime(s.d.time) }) : t('done', { n: s.d.hops.length, t: s.d.target }));
-    } else if (q.get('r')) openSaved(q.get('r'), q.get('vs'), true);
+      setStatus(function () { return s.d.example ? t('example', { from: place(s.d.source.geo), to: s.d.target }) : s.d.stopped ? story(s.d)[0] || '' : s.d.id ? t('saved', { t: s.d.target, when: localTime(s.d.time) }) : t('done', { n: s.d.hops.length, t: s.d.target }); });
+    } else if (q.has('example')) openExample(false);
+    else if (q.get('r')) openSaved(q.get('r'), q.get('vs'), true);
     else { showHome(); host.value = ''; setStatus(''); }
   });
 
   /* ---------- the Trace button becomes "Stop watching" while a trace runs ---------- */
   var active = null, startedAt = 0;
   function setGo(on) { go.classList.toggle('stop', on); go.querySelector('span').textContent = t(on ? 'stop_watching' : 'trace'); go.querySelector('kbd').hidden = on; }
-  function idle() { results.classList.remove('stale'); liveN = 0; solving = false; progress(false); setGo(false); if (!coolTimer) go.disabled = false; }
+  function idle() { results.classList.remove('stale'); liveN = 0; solving = false; setGo(false); if (!coolTimer) go.disabled = false; progress(false); }
 
-  var current = '', baseTitle = document.title;
+  var current = '';
   function start(target, fm, vs, auto) {
     if (go.disabled || coolTimer || active) return;
     var typed = target || '';
     target = MenzilMetrics.target(typed);
-    if (!target || target.length > 255 || /[\s/?#@]/.test(target)) {
-      if (!last) history.replaceState(null, '', location.pathname);
+    if (!target || target.length > 255 || /[\s/?#@]/.test(target) || !/[.:]/.test(target)) {
+      if (!last) history.replaceState(history.state, '', location.pathname);
       if (root.classList.contains('compact') && !last) showHome();
-      setStatus(t('e_bad_host', { t: short(typed.trim()) }), true); host.focus(); return;   // an open result stays open
+      setStatus(function () { return t('e_bad_host', { t: short(typed.trim()) }); }, 'host'); host.focus(); return;   // an open result stays open
     }
     stopReplay(); document.title = baseTitle; opening++;
     var selfTrace = target === SRC.you, privateTrace = selfTrace || $('private').checked || !!(vs && vs.private);
     if (!vs) results.classList.add('stale');   // the old result stays, dimmed, until the first hop answers
-    if (fm != null) setFam(fm);
-    var useFam = fam, first = true;
+    var useFam = fm != null ? fm : fam, first = true;   // a version asked for by a button counts for this run only
+    var asked = document.activeElement && document.activeElement.closest('.toolbar') ? document.activeElement : null;
+    var fromChip = document.activeElement && document.activeElement.closest('.chip, .traceme');
     var previous = last, previousCmp = cmpWith;
     current = target; host.value = target; liveN = 0; cmpWith = vs || null;
     var ctl = active = new AbortController(); startedAt = Date.now();
-    setGo(true); setStatus(t('sending', { t: target })); progress(true);
+    besideResult = !!vs; setGo(true); setStatus(function () { return t('sending', { t: target }); }); progress(true);
+    if (fromChip) go.focus({ preventScroll: true });   // the pressed suggestion is off while a trace runs
+    if (asked) $('runstop').focus({ preventScroll: true });   // the pressed button is now disabled: wait on Stop, then go back to it
     function attempt(pw) {
       solving = false;
       return getJSON('api?stream=1' + (selfTrace ? '&me=1' : '&host=' + encodeURIComponent(target)) +
@@ -900,9 +1027,11 @@
         liveN = part.hops.filter(function (h) { return h.ip; }).length;
         $('livetext').textContent = t('live_hops', { n: liveN });
         part.when = utc(part.time); part.fam = useFam; results.classList.remove('stale'); render(part, first ? false : 'grow');
-        if (first) { first = false; scrollTo($('mapcard'), 'start'); }
+        if (first) { first = false; if (asked && document.activeElement === $('runstop')) $('livestop').focus({ preventScroll: true }); scrollTo($('mapcard'), 'start'); }
       }, ctl.signal);
     }
+    var waiting = false;   // was the keyboard on a Stop button that is about to go away?
+    function leaving() { waiting = waiting || [$('runstop'), $('livestop')].indexOf(document.activeElement) >= 0; }
     solving = true;
     token(ctl.signal).catch(function () { return ''; }).then(attempt)
       .then(function (x) {   // retry once if the required difficulty changed
@@ -911,41 +1040,51 @@
       })
       .then(function (x) {
         if (active !== ctl) return;
-        if (!x.ok) { var err = new Error(errText(x.j, useFam, target)); err.retry = x.j && x.j.retry; throw err; }
+        leaving();
+        if (!x.ok || !x.j.hops) { var err = told(function () { return errText(x.j, useFam, target); }, x.j && x.j.code); err.retry = x.j && x.j.retry; throw err; }
         var d = x.j; d.fam = useFam;
-        if (vs && vs.id && vs.id === d.id) throw new Error(t('cached', { age: ago(d.age || 0) }));
+        if (vs && vs.id && vs.id === d.id) throw told(function () { return t('cached', { age: ago(d.age || 0) }); });
         if (!d.cached && traces != null) { traces += 1; showCount(traces); }
         var C = comparison(d, cmpWith);
         visit(d, d.private ? location.pathname : d.id ? '?r=' + d.id + (C && C.old.id ? '&vs=' + C.old.id : '') : '?host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : ''), !auto);
-        show(d, t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''));
+        show(d, function () { return t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''); });
       })
       .catch(function (e) {
         if (active !== ctl) return;   // the visitor went Back
+        leaving();
+        if (ctl.signal.aborted && liveN && last && last.type === 'start') {   // keep what was found; Back returns to the earlier result
+          var found = Object.assign({}, last, { stopped: true, private: privateTrace }); delete found.type;
+          cmpWith = null; visit(found, location.pathname, !auto); render(found, false); scrollTo($('story'), 'start');
+          return setStatus(function () { return t('stopped', { t: target }); });
+        }
         cmpWith = previousCmp;
         if (previous) {
-          if (!first) render(previous, false);
-          else document.title = pageTitle(previous);
+          render(previous, first);
           if (vs) host.value = previous.target;
         } else showHome();
-        if (!first) scrollTo(host, 'center');
-        if (ctl.signal.aborted) return setStatus(t('stopped', { t: target }));
-        setStatus(e && e.message ? e.message : t('e_unreachable'), true); if (e && e.retry) cooldown(e.message, e.retry); })
-      .then(function () { if (active === ctl) { active = null; idle(); } });
+        if (!first) scrollTo(vs ? $('story') : host, vs ? 'start' : 'center');
+        if (ctl.signal.aborted) return setStatus(function () { return t('stopped', { t: target }); });
+        setStatus(problem(e), e && e.about || true); if (e && e.retry) cooldown(e.say, e.retry); })
+      .then(function () {
+        if (active !== ctl) return;
+        active = null; idle(); $('runstop').hidden = true;
+        if (waiting) (asked && !asked.disabled && asked.offsetParent ? asked : !go.disabled ? go : $('runnote')).focus({ preventScroll: true });
+      });
   }
   function openSaved(rid, vsId, back) {
     var ticket = ++opening;
-    go.disabled = true; setStatus(t('loading_saved')); progress(true);
+    go.disabled = true; setStatus(function () { return t('loading_saved'); }); progress(true);
     var older = vsId ? getJSON('api/r/' + encodeURIComponent(vsId)).then(function (x) { return x.ok ? x.j : null; }, function () { return null; }) : Promise.resolve(null);
     Promise.all([getJSON('api/r/' + encodeURIComponent(rid)), older]).then(function (both) {
       if (ticket !== opening) return;
       var x = both[0];
-      if (!x.ok) throw new Error(errText(x.j));
+      if (!x.ok || !x.j.hops) throw told(function () { return errText(x.j); });
       var d = x.j; host.value = d.target; cmpWith = both[1]; visit(d, location.href, false);
-      show(d, t('saved', { t: d.target, when: localTime(d.time) }));
+      show(d, function () { return t('saved', { t: d.target, when: localTime(d.time) }); });
     }).catch(function (e) {
         if (ticket !== opening) return;
         if (!last || back) showHome();   // never leave another trace under this address
-        setStatus(e && e.message ? e.message : t('e_unreachable'), true); })
+        setStatus(problem(e), true); })
       .then(function () { if (ticket === opening) idle(); });
   }
   f.addEventListener('submit', function (e) {
@@ -953,7 +1092,8 @@
     if (!active) return start(host.value);
     if (Date.now() - startedAt > 700) active.abort();   // a double click on Trace is not a wish to stop
   });
-  $('livestop').addEventListener('click', function () { if (active) { active.abort(); go.focus({ preventScroll: true }); } });
+  $('livestop').addEventListener('click', function () { if (active) active.abort(); });
+  $('runstop').addEventListener('click', function () { if (active && Date.now() - startedAt > 700) active.abort(); });
   host.addEventListener('keydown', function (e) { if (e.key === 'Enter' && active) e.preventDefault(); });   // nor is Enter in the field
   document.addEventListener('keydown', function (e) {
     if (e.key === '/' && $('lg').hidden && document.activeElement !== host && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); host.focus(); host.select(); }
@@ -973,7 +1113,7 @@
       import('./looking-glass.js').then(({ mount }) => {
         mount(i.locations, { $, solve, copy, t, applyLang, utc, resize: () => map && map.invalidateSize() });
         if (i.map === false) { $('lg-mode').click(); $('modes').hidden = true; }
-      }).catch(() => setStatus(t('e_unexpected'), true));
+      }).catch(() => setStatus(() => t('e_unexpected'), true));
     }
     if (wantMe) { if (SRC.you) start(SRC.you, '', null, true); else showHome(); }
   }).catch(function () { infoDone = true; drawMyIp(); if (wantMe) showHome(); });
@@ -982,5 +1122,6 @@
   if (P.get('r')) openSaved(P.get('r'), P.get('vs'));
   else if (P.get('host')) start(P.get('host'), null, null, true);
   else if (P.has('me')) wantMe = true;
+  else if (P.has('example')) openExample(false);
   else host.focus();
 })();

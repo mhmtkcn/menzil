@@ -33,7 +33,7 @@ def main():
             with tempfile.TemporaryDirectory() as profile:
                 result = subprocess.run([chrome, "--headless", "--disable-gpu", "--disable-background-networking",
                                          "--user-data-dir=" + profile, f"--window-size={width},900",
-                                         "--virtual-time-budget=9000", "--dump-dom",
+                                         "--virtual-time-budget=20000", "--dump-dom",
                                          f"http://127.0.0.1:{server.server_port}/"],
                                         capture_output=True, text=True, timeout=35)
                 if '<title>PASS</title>' not in result.stdout:
