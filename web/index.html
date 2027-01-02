@@ -33,13 +33,13 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
   :root[data-theme="dark"] {
-    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#8190a6; --ok-ink:#22c55e; --line:#1e2d45;
+    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#8797ad; --ok-ink:#22c55e; --line:#1e2d45;
     --accent:#4f8cff; --accent2:#22d3ee; --accent-soft:rgba(79,140,255,.14); --ok:#22c55e; --warn:#f87171; --amber:#fbbf24;
     --on-fill:#0b1424; --accent-deep:#6aa0ff; --accent-ink:#8fb3ff; --ok-fill:#22c55e; --warn-ink:#f87171; --amber-ink:#fbbf24;
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#8190a6; --ok-ink:#22c55e; --line:#1e2d45;
+    --sea:#222f34; --bg:#070d18; --bg2:#0b1424; --panel:#0e1829; --panel2:#132036; --ink:#e7eef8; --muted:#9aa9bd; --dim:#8797ad; --ok-ink:#22c55e; --line:#1e2d45;
     --accent:#4f8cff; --accent2:#22d3ee; --accent-soft:rgba(79,140,255,.14); --ok:#22c55e; --warn:#f87171; --amber:#fbbf24;
     --on-fill:#0b1424; --accent-deep:#6aa0ff; --accent-ink:#8fb3ff; --ok-fill:#22c55e; --warn-ink:#f87171; --amber-ink:#fbbf24;
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
@@ -82,6 +82,8 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 2px 0; font-size: 13px; color: var(--dim); }
   .chip { font: 13px var(--mono); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chipclear { min-height: 28px; padding: 4px 6px; border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; } .chipclear:hover { text-decoration: underline; } .chipclear + span { margin-left: 6px; }
+  .nb { white-space: nowrap; }
   .chip.recent::before { content: "↻"; margin-right: .5em; color: var(--dim); }
 
   /* status + progress */
@@ -132,7 +134,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .backhop:focus-visible { outline-offset: -3px; }   /* the card clips anything drawn outside it */
   #map:focus-visible { outline: none; } #map:focus-visible::after { content: ''; position: absolute; inset: 0; z-index: 1001; border: 3px solid var(--accent); border-radius: inherit; pointer-events: none; }   /* above the map tiles */
-  tbody tr.picked, tbody tr.picked:hover { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); } .leaflet-popup .picked { font-weight: 600; }
+  tbody tr.picked, tbody tr.picked:hover { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); } .leaflet-popup-content:has([data-hop]:not(.picked)) .picked { border-radius: 4px; background: var(--accent-soft); -webkit-box-decoration-break: clone; box-decoration-break: clone; }   /* never bold: wider text would grow the popup past the map edge */
   .leaflet-marker-icon:focus-visible { outline: none; } .leaflet-marker-icon:focus-visible .pin { box-shadow: 0 0 0 3px var(--accent); }
 
   .mapcard { position: relative; overflow: hidden; } .mapbox { position: relative; min-width: 0; }
@@ -215,7 +217,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .cp svg { width: 13px; height: 13px; vertical-align: -2px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   /* fingers need room on tablets too */
   @media (max-width: 640px), (pointer: coarse) {
-    .iconbtn, .exportmenu > summary, .chip, .myip .traceme, .fam label, .menuitem { min-height: 44px; }
+    .iconbtn, .exportmenu > summary, .chip, .chipclear, .myip .traceme, .fam label, .menuitem { min-height: 44px; }
     .chip { display: inline-flex; align-items: center; }
     .cp { min-width: 44px; min-height: 40px; margin: -10px 0; position: relative; z-index: 1; }   /* above the cells it reaches into */
     .wrong { display: inline-flex; align-items: center; min-height: 36px; margin: -8px 0; padding: 0 8px; }
@@ -284,7 +286,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     .results:not(.live):not(.example) > .mapcard { grid-column: 2; grid-row: 3 / span 2; align-self: start; position: sticky; top: 16px; }
     .results:not(.live):not(.example) #map { height: min(760px, calc(100vh - 32px)); }
     .results:not(.live):not(.example) .latbar, #tohops { display: none; }
-    .results:not(.live):not(.example) th:nth-child(3) { width: 36%; }
+    .results:not(.live):not(.example) th:nth-child(3) { width: 30%; } .results:not(.live):not(.example) th:nth-child(4) { width: 15%; }
   }
   .langsel { appearance: none; -webkit-appearance: none; padding: 0 12px; cursor: pointer; font-family: var(--mono); }
   .fam { display: flex; flex: none; align-self: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -462,16 +464,15 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
         <button type="button" class="iconbtn" id="clearHistory" data-t="forget"></button>
       </div>
       <div class="tools" id="transport">
-        <button type="button" class="iconbtn" id="backFrame" data-t-aria="back_frame">◀</button>
+        <button type="button" class="iconbtn" id="backFrame" data-t-aria="back_frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
         <input type="range" id="scrub" min="0" step="1" data-t-aria="machine">
-        <button type="button" class="iconbtn" id="nextFrame" data-t-aria="next_frame">▶</button>
+        <button type="button" class="iconbtn" id="nextFrame" data-t-aria="next_frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
         <button type="button" class="iconbtn" id="play"></button>
       </div>
       <div id="changes" aria-live="polite"></div>
       <small class="dim" data-t="local_history"></small>
     </section>
     <div class="details">
-    <div class="card cmp" id="cmp" hidden></div>
     <section class="card facts">
       <h2 class="sr-only" data-t="facts">Route facts</h2>
       <div class="summary" id="summary"></div>
@@ -481,6 +482,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
       <div class="path" id="route" hidden></div>
     </section>
 
+    <div class="card cmp" id="cmp" hidden></div>
     <div class="card hops">
       <div class="hops-head"><h2 id="hops-h" tabindex="-1" data-t="hops">Hops</h2><span class="note" id="probes"></span><span class="note" data-t="hops_note">Click a row to find it on the map · point at an address to copy it</span></div>
       <div class="key"><span><span class="m m-exchange" data-t="m_exchange"></span><span class="m m-router" data-t="m_router"></span><span class="m m-measured" id="measuredKey" data-t="m_measured" hidden></span><span data-t="key_good"></span></span><span><span class="m m-estimated" data-t="m_estimated"></span><span data-t="key_est"></span></span><span><span class="m m-registered" data-t="m_registered"></span><span data-t="key_reg"></span></span></div>

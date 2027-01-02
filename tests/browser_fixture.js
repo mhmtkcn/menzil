@@ -100,6 +100,8 @@
       node('host').value = 'typo'; node('go').click(); await wait(50);
       assert(!node('results').hidden && node('tbody').children.length === 3 && location.href === before, 'typo keeps the result');
       assert(node('host').getAttribute('aria-invalid') === 'true', 'typo is reported');
+      node('host').value = '   '; node('go').click(); await wait(50);
+      assert(/^Enter a hostname/.test(node('status').textContent), 'spaces ask for an address');
       node('host').value = 'offline.example'; node('go').click(); await wait(50);
       assert(/Check your connection/.test(node('status').textContent), 'a lost connection is explained');
       assert(!node('f').classList.contains('invalid'), 'a lost connection does not blame the address');
@@ -121,6 +123,15 @@
       assert(pick.closest('tr').getAttribute('aria-current') === 'true' && /Hop 1/.test(node('say').textContent), 'the picked hop is marked and announced');
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(300);
       assert(!node('tbody').querySelector('.picked'), 'Escape closes the popup');
+      await wait(300);
+      const pinIcon = node('map').querySelector('.leaflet-marker-icon');
+      pinIcon.click(); await wait(500);
+      const popup = [...document.querySelectorAll('.leaflet-popup')].pop(), card = node('map').getBoundingClientRect();
+      assert(popup.getBoundingClientRect().top >= card.top - 1, 'the popup stays inside the map');
+      const close = popup.querySelector('.leaflet-popup-close-button');
+      close.focus(); close.click();
+      assert(document.activeElement.classList.contains('leaflet-marker-icon'), 'closing a popup leads back to its pin');
+      await wait(300);
       pick.click(); await wait(700);
       const fading = document.querySelector('.leaflet-popup .totable');
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -168,6 +179,19 @@
       assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 7, 'replay');
       assert(node('changes').children.length > 0 && !/⇒/.test(node('changes').textContent), 'each change has its own line');
       assert(node('mapcard').nextElementSibling === node('machine'), 'Time Machine sits with the map');
+      assert(!node('cmp').hidden && !node('cmp').textContent.includes('Path') && node('cmp').textContent.includes('Avg latency'), 'the comparison does not repeat Time Machine');
+      let copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: x => { copied = x; return Promise.resolve(); } } });
+      document.querySelector('[data-act=link]').click(); await wait(20);
+      assert(/r=aaaaaaaaab&vs=aaaaaaaaaa$/.test(copied), 'the copied link keeps the comparison');
+      const replayed = history.state;
+      history.replaceState({ n: replayed.n }, '', '?lang=en&r=aaaaaaaaab'); history.pushState({ n: replayed.n + 1 }, '', '?r=zzzzzzzzzz');
+      history.back(); await wait(250);
+      assert(location.search.includes('vs=aaaaaaaaaa') && node('changes').textContent && !node('cmp').hidden, 'opening a later trace shows what changed');
+      assert(location.search.includes('lang=en'), 'the link keeps its language');
+      history.replaceState(history.state, '', location.search.replace(/&?lang=en/, ''));
+      node('clearHistory').click();
+      assert(node('cmp').textContent.includes('Path'), 'a cleared timeline leaves the path to the comparison');
+      node('clearHistory').click();
       const english = node('status').textContent;
       for (const lang of ['tr', 'es', 'pt', 'en']) {
         node('lang').value = lang;
@@ -180,6 +204,9 @@
       document.querySelector('.traceme').click(); await wait(150);
       assert(node('machine').hidden && !location.search && !document.title.includes('192.0.2.4'), 'privacy');
       assert(!localStorage.getItem('menzil-history:/').includes('192.0.2.4'), 'local history');
+      assert([...node('chips').querySelectorAll('span')].some(x => x.textContent === 'Try:'), 'examples have their own label');
+      node('chips').querySelector('.chipclear').click();
+      assert(!localStorage.getItem('mtr-recent') && !node('chips').querySelector('.chip.recent'), 'recent targets can be cleared');
       node('lg-mode').click();
       node('lg-target').value = '192.0.2.0/24';
       node('lg-add').click();

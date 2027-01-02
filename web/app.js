@@ -30,6 +30,7 @@
     document.querySelectorAll('[data-t-html]').forEach(function (el) { el.innerHTML = t(el.getAttribute('data-t-html')); });
     document.querySelectorAll('[data-t-ph]').forEach(function (el) { el.placeholder = t(el.getAttribute('data-t-ph')); });
     document.querySelectorAll('[data-t-aria]').forEach(function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-t-aria'))); });
+    ['backFrame', 'nextFrame'].forEach(function (id) { $(id).title = $(id).getAttribute('aria-label'); });
     document.querySelectorAll('footer a.contact').forEach(function (a) { a.href = CONTACT; });
     $('cable-credit').innerHTML = SRC.cables ? t('cable_credit') : '';
     if (active) setGo(true); else if (statusMsg) { var counting = coolShown; setStatus(statusMsg.s, statusMsg.err, true); coolShown = counting; }
@@ -161,8 +162,15 @@
   }
   function drawChips() {
     var c = $('chips'), r = recent();
-    c.innerHTML = '<span>' + esc(r.length ? t('recent') : t('try')) + '</span>';
-    if (r.length) r.forEach(function (s) { c.appendChild(chip(s, true)); });
+    c.innerHTML = '';
+    function label(key) { var s = document.createElement('span'); s.textContent = t(key); c.appendChild(s); }
+    if (r.length) {
+      label('recent'); r.forEach(function (s) { c.appendChild(chip(s, true)); });
+      var x = document.createElement('button'); x.type = 'button'; x.className = 'chipclear'; x.textContent = t('clear_recent'); x.setAttribute('aria-label', t('clear_recent_aria'));
+      x.addEventListener('click', function () { try { localStorage.removeItem('mtr-recent'); } catch (e) {} drawChips(); host.focus(); });
+      c.appendChild(x);
+    }
+    label('try');
     examples().filter(function (x) { return r.indexOf(x[0]) < 0; }).slice(0, r.length ? 3 : 6).forEach(function (x) { c.appendChild(chip(x[0], false, x[1])); });
     drawMyIp(); runButtons(!!active || loading);
   }
@@ -202,6 +210,7 @@
   }
   function jumpText(j, lng) { return t('jump_' + j.kind, { ms: j.ms, n: j.n, km: j.km == null ? '' : j.km.toLocaleString(lng || lang) }, lng); }
   var CABLE_URL = 'https://www.submarinecablemap.com/submarine-cable/';
+  var farCables = new WeakSet();   // guesses whose landing points are far from the places the trace shows
   function cableText(c, lng, html) {   // "Possibly via SAT-3 (Sesimbra, Portugal ↔ Melkbosstrand, South Africa) · Liquid ... is an owner · or WACS, ACE"
     var g = c.guesses[0], e = html ? esc : function (x) { return x; };
     var legs = (g.via || [g]).map(function (v) {
@@ -213,6 +222,7 @@
     else if (g.owner) parts.push(e(t('cable_owner', { owner: g.owner }, lng)));
     if (c.guesses.length > 1) parts.push(e(t('cable_or', { names: c.guesses.slice(1).map(function (x) { return x.name; }).join(', ') }, lng)));
     if (c.land) parts.push(e(t('cable_land', null, lng)));
+    if (farCables.has(c)) parts.push(e(t('cable_gap', null, lng)));
     return parts.join(' · ');
   }
   function netPath(d) {   // networks and internet exchanges in the order the packets cross them: [{as} | {ix, city}]
@@ -343,7 +353,7 @@
     }
     if (a === 'text') copy(textReport(last), t('t_text'));
     else if (a === 'md') copy(mdReport(last), t('t_md'));
-    else if (a === 'link') copy(shareUrl(last), t('t_link'));
+    else if (a === 'link') copy(shareUrl(last) + (last.id && cmpWith && cmpWith.id && comparison(last, cmpWith) ? '&vs=' + cmpWith.id : ''), t('t_link'));   // the comparison on screen goes with it
     else if (a === 'json') copy(JSON.stringify(last, null, 2), t('t_json'));
     else if (a === 'again') start(last.target, last.ip.includes(':') ? '6' : '4', last);
     else if (a === 'dual') start(last.target, last.ip.includes(':') ? '4' : '6', last);
@@ -479,7 +489,10 @@
         var all = c.items.map(hopOf); openHop = all[0]; markHops(all.indexOf(picked) >= 0 ? [picked] : all);
         var go = m.getPopup().getElement().querySelector('.totable');
         go.onclick = function () { var b = hopButton(marked.length ? marked[0] : all[0]); if (!b) return; scrollTo(b, 'center'); b.focus({ preventScroll: true }); };
-      }).on('popupclose', function () { if (redrawing) return; openHop = picked = null; markHops([]); });
+      }).on('popupclose', function () {
+        if (redrawing) return;
+        var box = m.getPopup().getElement(); if (box && box.contains(document.activeElement)) m.getElement().focus({ preventScroll: true });   // closed with its own button
+        openHop = picked = null; markHops([]); });
       var el = m.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', name); }
       c.items.forEach(function (n) { markersByHop[hopOf(n)] = m; });
     });
@@ -517,6 +530,14 @@
       g.route.forEach(function (p) { var lon = p[1]; if (prev != null) { while (lon - prev > 180) lon -= 360; while (lon - prev < -180) lon += 360; } prev = lon; line.push([p[0], lon]); });
       var off = Math.round((from - line[0][1]) / 360) * 360;
       line = line.map(function (p) { return [p[0], p[1] + off]; });
+      function at(hop) { var n = nodes.filter(function (x) { return x.hop === hop; })[0]; return [n.geo.lat, shownLon[hop]]; }
+      [[at(h.cable.from), line[0]], [line[line.length - 1], at(h.hop)]].forEach(function (leg) {   // the unknown way to and from the landing points, dotted
+        var far = L.latLng(leg[0]).distanceTo(leg[1]);
+        if (Math.abs(leg[0][1] - leg[1][1]) > 180 || far < 200e3) return;
+        if (far > 500e3) farCables.add(h.cable);   // far enough to need words too
+        leg = arc(leg[0], leg[1]); routeSegs.push({ pts: leg, link: true });
+        L.polyline(leg, { color: css.getPropertyValue('--amber').trim(), weight: 2, opacity: .8, dashArray: '1 6', interactive: false }).addTo(layer);
+      });
       L.polyline(line, { color: css.getPropertyValue('--amber').trim(), weight: 3, opacity: .8, dashArray: '6 7' })
         .bindPopup('<b>' + cableText(h.cable, null, true) + '</b><br><small class="dim">' + esc(t('m_estimated')) + ' · TeleGeography</small>', { maxWidth: 340 }).addTo(layer);
       routeSegs.push({ pts: line, cable: true }); anyCable = true;
@@ -565,7 +586,7 @@
       x.filter = 'none'; x.lineCap = 'round'; x.lineJoin = 'round';
       routeSegs.forEach(function (seg) {
         var P = seg.pts.map(function (p) { return map.latLngToContainerPoint(p); });
-        (seg.cable ? [[v('--amber'), 3, .8, [6, 7]]] : [[v('--accent2'), 7, .25], [v('--accent'), 3, 1]]).forEach(function (s) {
+        (seg.cable ? [[v('--amber'), 3, .8, [6, 7]]] : seg.link ? [[v('--amber'), 2, .8, [1, 6]]] : [[v('--accent2'), 7, .25], [v('--accent'), 3, 1]]).forEach(function (s) {
           x.strokeStyle = s[0]; x.lineWidth = s[1]; x.globalAlpha = s[2]; x.setLineDash(s[3] || []); x.beginPath();
           P.forEach(function (q, i) { i ? x.lineTo(q.x, q.y) : x.moveTo(q.x, q.y); }); x.stroke();
         });
@@ -637,7 +658,7 @@
     }
     if (records !== before) persistHistory();
   }
-  function changes(d, c) {   // latency, hops and networks are in the comparison card just below
+  function changes(d, c) {   // latency, hops and networks are in the comparison card
     if (!c) return '';
     var o = c.old, lines = ['<b>' + esc(t(c.state, { n: c.at })) + '</b>'];
     function both(label, a, b) { lines.push('<span class="dim">' + esc(label) + '</span><br>' + esc(t('tm_before')) + ' ' + esc(a || '—') + '<br>' + esc(t('tm_after')) + ' ' + esc(b || '—')); }
@@ -664,7 +685,7 @@
     $('nextFrame').disabled = frameIndex === frames.length - 1;
     if (at && at.disabled && $('transport').contains(at)) $('scrub').focus({ preventScroll: true });   // the last step turned this button off
     $('play').textContent = t(playing ? 'pause' : 'play');
-    var said = frameIndex === 0 && !c ? esc(t('tm_first')) : changes(d, c);
+    var said = c ? changes(d, c) : esc(t(frameIndex ? 'tm_none' : 'tm_first'));
     if (changes.html !== said) $('changes').innerHTML = changes.html = said;
   }
   function stopReplay() {
@@ -679,6 +700,13 @@
     if (!x.ok || !x.j || x.j.id !== row.id || x.j.private || x.j.target !== row.target ||
         x.j.ip.includes(':') !== row.v6) throw new Error(t('history_error'));
     return x.j;
+  }
+  /* The trace before this one on the visitor's own timeline, so opening a result shows what changed. */
+  function earlier(d) {
+    if (d.private || !d.id || d.ip === SRC.you) return Promise.resolve(null);
+    readHistory();
+    var rows = Journey.timeline(Journey.index(records, d), d), i = rows.findIndex(function (x) { return x.id === d.id; });
+    return Promise.race([frameData(rows[i - 1]), new Promise(function (ok) { setTimeout(ok, 1500, null); })]).catch(function () { return null; });
   }
   async function seek(i, auto) {
     if (!auto) stopReplay();
@@ -710,15 +738,16 @@
   $('clearHistory').addEventListener('click', function () {
     stopReplay();
     readHistory();
+    function redraw() { var C = comparison(last, cmpWith); drawTimeline(last, C); drawComparison(last, C); }
     if (cleared) {
       var back = cleared.rows; cleared = null;
       records = records.filter(function (x) { return !back.some(function (r) { return r.id === x.id; }); }).concat(back).sort(function (a, b) { return a.time - b.time; }).slice(-200);
-      persistHistory(); drawTimeline(last, comparison(last, cmpWith)); return;
+      persistHistory(); redraw(); return;
     }
     var rows = Journey.timeline(records, last);
     cleared = { id: last.id, rows: rows };
     records = records.filter(function (x) { return rows.indexOf(x) < 0; });
-    persistHistory(); drawTimeline(last);
+    persistHistory(); redraw();
   });
 
   /* ---------- summary + table ---------- */
@@ -841,8 +870,8 @@
       var dm = C.old.ip === d.ip && C.oldMs != null && C.newMs != null ? C.newMs - C.oldMs : null;
       cmpEl.innerHTML = '<div class="head"><span>' + esc(t('cmp_title', { when: localTime(C.old.time) })) + '</span>' +
         (C.old.id ? '<a href="?r=' + esc(C.old.id) + '">' + esc(t('cmp_open')) + '</a>' : '') + '</div>' +
-        '<div><span class="k">' + esc(t('cmp_path')) + '</span>' + esc(t(C.state, { n: C.at })) + '</div>' +
-        '<div><span class="k">' + esc(t('avg_rtt')) + '</span>' + esc(ms(C.oldMs) || '—') + ' → ' + esc(ms(C.newMs) || '—') + ' ms' +
+        ($('machine').hidden || cleared ? '<div><span class="k">' + esc(t('cmp_path')) + '</span>' + esc(t(C.state, { n: C.at })) + '</div>' : '') +   // otherwise Time Machine says it
+        '<div><span class="k">' + esc(t('th_avg')) + '</span>' + esc(ms(C.oldMs) || '—') + ' → ' + esc(ms(C.newMs) || '—') + ' ms' +
         (dm != null ? ' <span class="' + (dm > 0 ? 'up' : 'down') + '">(' + (dm > 0 ? '+' : '') + ms(dm) + ')</span>' : '') + '</div>' +
         '<div><span class="k">' + esc(t('cmp_hops')) + '</span>' + C.oldHops + ' → ' + C.newHops + '</div>' +
         (C.oldNets !== C.newNets ? '<div><span class="k">' + esc(t('cmp_nets')) + '</span>' + esc(C.oldNets) + '  ⇒  ' + esc(C.newNets) + '</div>' : '');
@@ -876,14 +905,14 @@
       if (!n.src && n.cable) loc += '<div class="cable">' + cableText(n.cable, null, true) + ' <span class="m m-estimated" style="margin-left:2px">' + esc(t('m_estimated')) + '</span></div>';
       var was = !n.src && O[n.hop]; if (was && was.ip && n.ip && was.ip !== n.ip) addr += '<div class="was">' + esc(t('was_ip', { ip: was.ip })) + '</div>';
       var lat = n.src || n.avg == null ? '' : '<div class="lat"><span class="latbar"><i style="width:' + Math.max(3, Math.round(n.avg / maxAvg * 100)) + '%"></i></span><b>' + ms(n.avg) + '</b></div>';
-      if (!n.src && n.ip && n.jitter != null) lat += '<div class="why">' + esc(t('jitter_label')) + ' ' + ms(n.jitter) + '</div>';
+      if (!n.src && n.ip && n.jitter != null) lat += '<div class="why" title="' + esc(t('jitter_label')) + '">' + esc(t('jitter_short')) + ' <span class="nb">' + ms(n.jitter) + '</span></div>';
       // red only when the loss carries on past this hop; a router that just ignores probes is not a fault
       var passes = d.hops.some(function (h) { return h.hop > n.hop && h.ip && (!n.ip || h.loss === 0); });
       var lossCls = n.src || !(n.loss > 0) ? '' : passes ? ' dim' : ' loss-bad';
       tr.setAttribute('role', 'row'); tr.setAttribute('data-hop', hopOf(n));
       tr.innerHTML = '<td role="cell" class="c-num">' + num + '</td><td role="cell" class="c-addr">' + addr + '</td><td role="cell" class="c-loc">' + loc + '</td><td role="cell" class="c-net dim">' + esc(n.as || n.asn || '') + '</td>' +
         '<td role="cell" data-l="' + esc(t('th_loss')) + '" class="num c-loss' + lossCls + '"' + (lossCls === ' dim' ? ' title="' + esc(t('loss_ok')) + '"' : '') + '>' + (n.src || n.loss == null ? (d.stopped && n.ip ? '—' : '') : n.loss.toFixed(0) + '%') + '</td>' +
-        '<td role="cell" class="num c-lat">' + lat + '</td><td role="cell" data-l="' + esc(t('th_bw')) + '" class="num c-bw dim">' + (n.src || n.best == null ? '' : ms(n.best) + ' / ' + ms(n.worst)) + '</td>';
+        '<td role="cell" class="num c-lat">' + lat + '</td><td role="cell" data-l="' + esc(t('th_bw')) + '" class="num c-bw dim">' + (n.src || n.best == null ? '' : '<span class="nb">' + ms(n.best) + ' /</span> <span class="nb">' + ms(n.worst) + '</span>') + '</td>';
       if (onMap) {
         var show = function (byKey) {
           var hop = hopOf(n); if (!markersByHop[hop]) return;
@@ -1004,6 +1033,8 @@
   /* ---------- browser history: each trace is one step, and Back shows it again without new probes ---------- */
   var seen = new Map(), opening = 0, step = history.state && history.state.n || 0;
   function visit(d, url, push) {
+    var ask = new URLSearchParams(location.search).get('lang'), to = new URL(url, location.href);
+    if (ask && !to.searchParams.has('lang')) { to.searchParams.set('lang', ask); url = to.pathname + to.search; }   // a link's language lasts for the visit
     var k = Date.now().toString(36) + Math.random().toString(36).slice(2);
     seen.set(k, { d: d, cmp: cmpWith }); besideResult = false;
     if (d.id && new URL(url, location.href).href === location.href) push = false;
@@ -1037,9 +1068,9 @@
     var typed = target || '';
     target = MenzilMetrics.target(typed);
     if (!target || target.length > 255 || /[\s/?#@]/.test(target) || !/[.:]/.test(target)) {
-      if (!last) history.replaceState(history.state, '', location.pathname);
+      if (!last) { var ask = new URLSearchParams(location.search).get('lang'); history.replaceState(history.state, '', location.pathname + (ask ? '?lang=' + encodeURIComponent(ask) : '')); }
       if (root.classList.contains('compact') && !last) showHome();
-      setStatus(function () { return t('e_bad_host', { t: short(typed.trim()) }); }, 'host'); host.focus(); return;   // an open result stays open
+      setStatus(function () { return typed.trim() ? t('e_bad_host', { t: short(typed.trim()) }) : t('e_empty'); }, 'host'); host.focus(); return;   // an open result stays open
     }
     stopReplay(); document.title = baseTitle; opening++;
     var selfTrace = target === SRC.you, privateTrace = selfTrace || $('private').checked || !!(vs && vs.private);
@@ -1079,9 +1110,14 @@
         var d = x.j; d.fam = useFam;
         if (vs && vs.id && vs.id === d.id) throw told(function () { return t('cached', { age: ago(d.age || 0) }); });
         if (!d.cached && traces != null) { traces += 1; showCount(traces); }
-        var C = comparison(d, cmpWith);
-        visit(d, d.private ? location.pathname : d.id ? '?r=' + d.id + (C && C.old.id ? '&vs=' + C.old.id : '') : '?host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : ''), !auto);
-        show(d, function () { return t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''); });
+        return (vs ? Promise.resolve(null) : earlier(d)).then(function (old) {
+          if (active !== ctl) return;
+          leaving();
+          if (old) cmpWith = old;
+          var C = comparison(d, cmpWith);
+          visit(d, d.private ? location.pathname : d.id ? '?r=' + d.id + (C && C.old.id ? '&vs=' + C.old.id : '') : '?host=' + encodeURIComponent(target) + (useFam ? '&fam=' + useFam : ''), !auto);
+          show(d, function () { return t('done', { n: d.hops.length, t: d.target }) + (d.cached ? ' ' + t('cached', { age: ago(d.age) }) : ''); });
+        });
       })
       .catch(function (e) {
         if (active !== ctl) return;   // the visitor went Back
@@ -1113,8 +1149,12 @@
       if (ticket !== opening) return;
       var x = both[0];
       if (!x.ok || !x.j.hops) throw told(function () { return errText(x.j); });
-      var d = x.j; host.value = d.target; cmpWith = both[1]; visit(d, location.href, false);
-      show(d, function () { return t('saved', { t: d.target, when: localTime(d.time) }); });
+      var d = x.j;
+      return (vsId ? Promise.resolve(both[1]) : earlier(d)).then(function (old) {
+        if (ticket !== opening) return;
+        host.value = d.target; cmpWith = old; visit(d, old && !vsId ? '?r=' + d.id + '&vs=' + old.id : location.href, false);
+        show(d, function () { return t('saved', { t: d.target, when: localTime(d.time) }); });
+      });
     }).catch(function (e) {
         if (ticket !== opening) return;
         if (!last || back) showHome();   // never leave another trace under this address

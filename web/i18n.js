@@ -3,6 +3,12 @@
    Values marked "html" may contain links; everything else is plain text. */
 window.MENZIL_STRINGS = {
   en: {
+    clear_recent: "Clear",
+    clear_recent_aria: "Clear recent targets",
+    tm_none: "The earlier trace could not be loaded, so its changes are not shown.",
+    jitter_short: "Jitter",
+    cable_gap: "the way to or from its landing points is not known",
+    e_empty: "Enter a hostname or IP address, such as example.com or 8.8.8.8.",
     sum_stopped_end: "You stopped this trace early, so packet loss and some locations may be missing.",
     in_table: "Show in the hop table",
     zoom_hint: "Hold {key} and scroll to zoom",
@@ -101,7 +107,6 @@ window.MENZIL_STRINGS = {
     new_ip: "Destination IP changed",
     partial: "Incomplete path · inconclusive",
     mapped: "Path length (est.)",
-    avg_rtt: "Mean destination RTT",
     extra: "Time over the ideal",
     jitter_label: "Jitter",
     weak_geo: "Low confidence",
@@ -152,9 +157,15 @@ window.MENZIL_STRINGS = {
     e_limit_target: 'That network has been traced a lot in the last hour. Please try again later.',
     e_limit_server: 'This server has run its hourly share of traces. Please try again later.',
     e_busy: 'The server is busy running other traces. Try again in a few seconds.', e_trace_failed: "The trace to {t} could not be completed. Try again in a moment.",
-    e_no_result: 'That saved trace does not exist or has expired.', e_unexpected: 'Unexpected response from the server.', e_unreachable: "Could not reach the trace service. Check your connection and try again."
+    e_no_result: 'That saved trace does not exist or has expired. Ask for a new link, or trace the host again.', e_unexpected: 'Unexpected response from the server.', e_unreachable: "Could not reach the trace service. Check your connection and try again."
   },
   tr: {
+    clear_recent: "Temizle",
+    clear_recent_aria: "Son aramaları temizle",
+    tm_none: "Önceki izleme yüklenemediği için değişiklikler gösterilemiyor.",
+    jitter_short: "Değişim",
+    cable_gap: "kablonun kıyı noktalarına giden veya oradan gelen yol bilinmiyor",
+    e_empty: "Bir alan adı veya IP adresi girin. Örneğin example.com veya 8.8.8.8.",
     sum_stopped_end: "Bu izlemeyi erken durdurdunuz; paket kaybı ve bazı konumlar eksik olabilir.",
     in_table: "Atlama tablosunda göster",
     zoom_hint: "Yakınlaştırmak için {key} tuşunu basılı tutup kaydırın",
@@ -252,7 +263,6 @@ window.MENZIL_STRINGS = {
     new_ip: "Hedef IP değişti",
     partial: "Eksik rota · sonuç belirsiz",
     mapped: "Yol uzunluğu (tah.)",
-    avg_rtt: "Ortalama hedef RTT",
     extra: "İdeal süreye ek",
     jitter_label: "Gecikme değişimi",
     weak_geo: "Düşük güven",
@@ -303,9 +313,15 @@ window.MENZIL_STRINGS = {
     e_limit_target: 'Bu ağ son bir saatte çok sık izlendi. Lütfen daha sonra tekrar deneyin.',
     e_limit_server: 'Bu sunucu saatlik izleme sınırına ulaştı. Lütfen daha sonra tekrar deneyin.',
     e_busy: 'Sunucu şu anda başka izlemeler yapıyor. Birkaç saniye sonra tekrar deneyin.', e_trace_failed: "{t} izlemesi tamamlanamadı. Birazdan yeniden deneyin.",
-    e_no_result: 'Bu kayıtlı izleme yok veya süresi dolmuş.', e_unexpected: 'Sunucudan beklenmeyen bir yanıt geldi.', e_unreachable: "İzleme hizmetine ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin."
+    e_no_result: 'Bu kayıtlı izleme yok veya süresi dolmuş. Yeni bir bağlantı isteyin veya hedefi yeniden izleyin.', e_unexpected: 'Sunucudan beklenmeyen bir yanıt geldi.', e_unreachable: "İzleme hizmetine ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin."
   },
   es: {
+    clear_recent: "Borrar",
+    clear_recent_aria: "Borrar destinos recientes",
+    tm_none: "No se pudo cargar el rastreo anterior, así que no se muestran los cambios.",
+    jitter_short: "Variación",
+    cable_gap: "no se sabe cómo llega el tráfico a sus puntos de amarre o sale de ellos",
+    e_empty: "Escribe un nombre de host o una dirección IP, como example.com u 8.8.8.8.",
     sum_stopped_end: "Detuviste este rastreo antes de tiempo, así que pueden faltar la pérdida de paquetes y algunas ubicaciones.",
     in_table: "Ver en la tabla de saltos",
     zoom_hint: "Mantén pulsado {key} y desplázate para hacer zoom",
@@ -404,7 +420,6 @@ window.MENZIL_STRINGS = {
     new_ip: "Cambió la IP de destino",
     partial: "Ruta incompleta · sin conclusión",
     mapped: "Longitud del camino (est.)",
-    avg_rtt: "RTT medio al destino",
     extra: "Tiempo sobre el ideal",
     jitter_label: "Variación de RTT",
     weak_geo: "Confianza baja",
@@ -455,9 +470,15 @@ window.MENZIL_STRINGS = {
     e_limit_target: 'Esa red se ha rastreado mucho en la última hora. Inténtalo más tarde.',
     e_limit_server: 'Este servidor alcanzó su límite de rastreos por hora. Inténtalo más tarde.',
     e_busy: 'El servidor está ocupado con otros rastreos. Inténtalo en unos segundos.', e_trace_failed: "No se pudo completar el rastreo hacia {t}. Inténtalo de nuevo en un momento.",
-    e_no_result: 'Ese rastreo guardado no existe o ya expiró.', e_unexpected: 'Respuesta inesperada del servidor.', e_unreachable: "No se pudo conectar con el servicio de rastreo. Revisa tu conexión e inténtalo de nuevo."
+    e_no_result: 'Ese rastreo guardado no existe o ya expiró. Pide un enlace nuevo o vuelve a rastrear el destino.', e_unexpected: 'Respuesta inesperada del servidor.', e_unreachable: "No se pudo conectar con el servicio de rastreo. Revisa tu conexión e inténtalo de nuevo."
   },
   pt: {
+    clear_recent: "Limpar",
+    clear_recent_aria: "Limpar destinos recentes",
+    tm_none: "Não foi possível carregar o rastreamento anterior, por isso as mudanças não aparecem.",
+    jitter_short: "Variação",
+    cable_gap: "não se sabe como o tráfego chega aos pontos de ancoragem ou sai deles",
+    e_empty: "Digite um nome de host ou endereço IP, como example.com ou 8.8.8.8.",
     sum_stopped_end: "Você parou este rastreamento antes do fim, então a perda de pacotes e alguns locais podem estar faltando.",
     in_table: "Ver na tabela de saltos",
     zoom_hint: "Segure {key} e role para dar zoom",
@@ -556,7 +577,6 @@ window.MENZIL_STRINGS = {
     new_ip: "O IP de destino mudou",
     partial: "Rota incompleta · inconclusivo",
     mapped: "Comprimento do caminho (est.)",
-    avg_rtt: "RTT médio ao destino",
     extra: "Tempo acima do ideal",
     jitter_label: "Variação de RTT",
     weak_geo: "Baixa confiança",
@@ -607,6 +627,6 @@ window.MENZIL_STRINGS = {
     e_limit_target: 'Essa rede foi rastreada muitas vezes na última hora. Tente mais tarde.',
     e_limit_server: 'Este servidor atingiu o limite de rastreamentos por hora. Tente mais tarde.',
     e_busy: 'O servidor está ocupado com outros rastreamentos. Tente em alguns segundos.', e_trace_failed: "Não foi possível concluir o rastreamento para {t}. Tente de novo em instantes.",
-    e_no_result: 'Esse rastreamento salvo não existe ou expirou.', e_unexpected: 'Resposta inesperada do servidor.', e_unreachable: "Não foi possível conectar ao serviço de rastreamento. Verifique sua conexão e tente de novo."
+    e_no_result: 'Esse rastreamento salvo não existe ou expirou. Peça um novo link ou rastreie o destino de novo.', e_unexpected: 'Resposta inesperada do servidor.', e_unreachable: "Não foi possível conectar ao serviço de rastreamento. Verifique sua conexão e tente de novo."
   }
 };
