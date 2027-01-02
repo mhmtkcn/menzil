@@ -118,6 +118,10 @@
       history.back(); await wait(150);
       assert(location.href === before, 'Back returns to the earlier result');
       assert(node('map').querySelector('.pin') && node('whole').hidden, 'the page moving the map is not the visitor leaving the route');
+      // CI runs on a fast clock that may skip animation frames, so the map moves at once until the popup position is checked.
+      const media = window.matchMedia, pan = L.Map.prototype.panBy;
+      window.matchMedia = q => /reduced-motion/.test(q) ? { matches: true } : media.call(window, q);
+      L.Map.prototype.panBy = function (by, how) { return pan.call(this, by, { ...how, animate: false }); };
       const pick = node('tbody').children[1].querySelector('button.hopnum');
       pick.focus(); pick.click(); await wait(50);
       assert(pick.closest('tr').getAttribute('aria-current') === 'true' && /Hop 1/.test(node('say').textContent), 'the picked hop is marked and announced');
@@ -125,15 +129,15 @@
       assert(!node('tbody').querySelector('.picked'), 'Escape closes the popup');
       await wait(300);
       const pinIcon = node('map').querySelector('.leaflet-marker-icon');
-      pinIcon.click();
+      pinIcon.click(); await wait(300);
       const popup = () => [...document.querySelectorAll('.leaflet-popup')].pop();
-      const inside = () => popup() && popup().getBoundingClientRect().top >= node('map').getBoundingClientRect().top - 1;
-      for (let i = 0; i < 30 && (i < 5 || !inside()); i++) await wait(100);   // the map may still be moving from the step before
-      assert(inside(), 'the popup stays inside the map');
+      const gap = Math.round(popup().getBoundingClientRect().top - node('map').getBoundingClientRect().top);
+      assert(gap >= -1, 'the popup stays inside the map: top at ' + gap + ', height ' + popup().offsetHeight);
       assert(getComputedStyle(popup().querySelector('.picked')).fontWeight === '400', 'marking a hop does not widen its popup');
       const close = popup().querySelector('.leaflet-popup-close-button');
       close.focus(); close.click();
       assert(document.activeElement.classList.contains('leaflet-marker-icon'), 'closing a popup leads back to its pin');
+      window.matchMedia = media; L.Map.prototype.panBy = pan;
       await wait(300);
       pick.click(); await wait(700);
       const fading = document.querySelector('.leaflet-popup .totable');
