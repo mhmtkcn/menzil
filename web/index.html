@@ -55,11 +55,11 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
 
   /* top bar */
-  .bar { display: flex; align-items: center; gap: 12px; padding: 16px 0; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 0; }
   .brand { font-family: var(--mono); font-size: 13px; color: var(--muted); }
   .brand a { color: var(--muted); } .brand b { color: var(--accent); font-weight: 600; }
   .spacer { flex: 1; }
-  .iconbtn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .iconbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
   .iconbtn:hover { border-color: var(--accent); }
   .iconbtn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -80,7 +80,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .go:disabled { opacity: .65; cursor: progress; }
   .go kbd { font: 12px var(--mono); border: 1px solid color-mix(in srgb, var(--on-fill) 40%, transparent); border-radius: 5px; padding: 1px 5px; }
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 2px 0; font-size: 13px; color: var(--dim); }
-  .chip { font: 13px var(--mono); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  .chip { max-width: 100%; overflow-wrap: anywhere; font: 13px var(--mono); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
   .chipclear { min-height: 28px; padding: 4px 6px; border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; } .chipclear:hover { text-decoration: underline; }
   .nb { white-space: nowrap; }
@@ -244,6 +244,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .verdict { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
   .verdict.v-good { background: rgba(22,163,74,.13); color: var(--ok-ink); }
   .verdict.v-ok { background: var(--accent-soft); color: var(--accent-ink); }
+  .verdict.v-private { background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
   .verdict.v-slow { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--ink); }
   .chip .tag { margin-left: 6px; color: var(--muted); font-family: inherit; font-size: 12px; }
   .privacy small { font-size: 13px; }
@@ -273,6 +274,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px; transition: all .2s; z-index: 2000; pointer-events: none; }
   .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
+  .how > div { min-width: 0; overflow-wrap: anywhere; } .how .m { white-space: normal; }   /* long words at large text sizes */
   @media (max-width: 900px) { .how { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 999px) { .latbar { display: none; } .hops th, .hops td { padding-left: 6px; padding-right: 6px; } .hops thead th { white-space: normal; } }   /* every column fits on a tablet */
   @media (max-width: 359px) {
@@ -294,7 +296,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     .results:not(.live):not(.example) th:nth-child(3) { width: 30%; } .results:not(.live):not(.example) th:nth-child(4) { width: 15%; }
   }
   .langwrap { position: relative; display: inline-flex; } .langwrap .caret { position: absolute; right: 9px; top: 50%; width: 12px; height: 12px; margin-top: -6px; stroke: var(--muted); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-  .langsel { appearance: none; -webkit-appearance: none; padding: 0 26px 0 12px; cursor: pointer; font-family: var(--mono); }
+  .langsel { appearance: none; -webkit-appearance: none; padding: 4px 26px 4px 12px; cursor: pointer; font-family: var(--mono); }
   .fam { display: flex; flex: none; align-self: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .fam label { display: inline-flex; align-items: center; justify-content: center; position: relative; color: var(--muted); font: 600 12px var(--mono); padding: 7px 10px; cursor: pointer; }
   .fam label + label { border-left: 1px solid var(--line); }
@@ -316,7 +318,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   @media (max-width: 640px) {
     .search { flex-wrap: wrap; }
     .search #host { flex: 1 1 calc(100% - 46px); }
-    .search .fam { flex: 1 1 auto; align-self: stretch; } .search .fam label { flex: 1; }
+    .search .fam { flex: 1 1 auto; flex-wrap: wrap; align-self: stretch; } .search .fam label { flex: 1; }
     .search .go { flex: 1 1 auto; justify-content: center; min-height: 44px; }
   }
   @media (max-width: 759px) {
@@ -325,7 +327,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
     .hops tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px 14px; border-top: 1px solid var(--line); }
     .hops tbody tr:first-child { border-top: 0; }
     .hops td { border: 0; padding: 0; } .hops td.c-net, .hops td.c-bw { font-size: 12px; } .c-net:empty, .c-bw:empty { display: none; }
-    .c-num { grid-area: 1 / 1 / 3 / 2; } .c-loc { grid-area: 1 / 2; } .c-lat { grid-area: 1 / 3; }
+    .c-num { grid-area: 1 / 1 / 3 / 2; } .c-loc { grid-area: 1 / 2; overflow-wrap: anywhere; } .c-lat { grid-area: 1 / 3; }
     .hops td.c-addr { padding-top: 10px; }
     .c-addr { grid-area: 2 / 2 / 3 / 4; overflow-wrap: anywhere; } .c-loss { grid-area: 3 / 3; font-size: 12px; }   /* the address gets the full width, so an IPv4 address never breaks */
     .c-net { grid-area: 3 / 2; } .hops td.c-bw { grid-area: 4 / 2 / 5 / 4; text-align: left; } .c-bw:not(:empty)::before { content: attr(data-l) " "; }
@@ -354,6 +356,8 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   .cmp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 12px 18px; font-size: 14px; border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
   .cmp .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; display: block; }
   .up { color: var(--warn-ink); } .down { color: var(--ok-ink); }
+  .cmp { scroll-margin-top: 12px; } .cmp .answer { flex-basis: 100%; }
+  .seecmp { padding: 4px 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; } .seecmp:hover { text-decoration: underline; }
   .cmp .head { font-weight: 600; flex-basis: 100%; display: flex; gap: 12px; flex-wrap: wrap; }
   .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
   .tools + .tools { margin-top: 12px; }
@@ -386,6 +390,13 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
   #lg pre.err { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--warn-ink); } #lg form + .tools { margin-top: 12px; }
   #lg summary { cursor: pointer; margin-bottom: 10px; }
   #lg .iconbtn { max-width: 100%; overflow: hidden; }
+  /* High contrast modes drop shadows and backgrounds: keep what they alone were saying */
+  @media (forced-colors: active) {
+    .leaflet-marker-icon:focus-visible .pin, .search:focus-within { outline: 3px solid Highlight; outline-offset: 2px; }
+    .fam label:has(:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+    tbody tr.picked { outline: 2px solid Highlight; outline-offset: -2px; }
+    .pin, .dot, .latbar i, .prog i, .livebar i { forced-color-adjust: none; }
+  }
 </style>
 </head>
 <body>
@@ -479,6 +490,7 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
       <small class="dim" data-t="local_history"></small>
     </section>
     <div class="details">
+    <div class="card cmp" id="cmp" tabindex="-1" hidden></div>
     <section class="card facts">
       <h2 class="sr-only" data-t="facts">Route facts</h2>
       <div class="summary" id="summary"></div>
@@ -488,7 +500,6 @@ if(/[?&](r|host|me|example)(=|&|$)/.test(location.search))document.documentEleme
       <div class="path" id="route" hidden></div>
     </section>
 
-    <div class="card cmp" id="cmp" hidden></div>
     <div class="card hops">
       <div class="hops-head"><h2 id="hops-h" tabindex="-1" data-t="hops">Hops</h2><span class="note" id="probes"></span><span class="note" data-t="hops_note">Click a row to find it on the map · point at an address to copy it</span></div>
       <div class="key"><span><span class="m m-exchange" data-t="m_exchange"></span><span class="m m-router" data-t="m_router"></span><span class="m m-measured" id="measuredKey" data-t="m_measured" hidden></span><span data-t="key_good"></span></span><span><span class="m m-estimated" data-t="m_estimated"></span><span data-t="key_est"></span></span><span><span class="m m-registered" data-t="m_registered"></span><span data-t="key_reg"></span></span></div>

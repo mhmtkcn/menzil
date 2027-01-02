@@ -156,6 +156,7 @@ CABLE_FILE = os.path.join(DB_DIR, "cables.json")
 # Where people report misuse or problems with this instance: a URL or an email address.
 CONTACT = os.environ.get("MENZIL_CONTACT", "https://github.com/mhmtkcn/menzil/issues")
 CONFIDENT = ("exchange", "router name", "measured")
+NEAR_MS = 5              # a hop without a location is drawn beside the last confident hop only when it answers this close to it
 
 slots = threading.BoundedSemaphore(MAX_CONCURRENT)
 ipmap_cache, ipmap_lock = {}, threading.Lock()
@@ -748,8 +749,13 @@ def place_hops(hops, src_pt, registered, ipmaps):
             # hop cannot be thousands of km from it, so it is put beside that hop.
             if (g is None or g["method"] in ("registered", "measured")) and anchor and h.get("best") is not None:
                 ag, artt, an = anchor
+                close = abs(h["best"] - artt) <= NEAR_MS
                 limit = (abs(h["best"] - artt) + 5) * KM_PER_MS_RTT + SLACK_KM
-                if g is None or km((ag["lat"], ag["lon"]), (g["lat"], g["lon"])) > limit:
+                if g is None and not close:              # nothing says where it is, so it is not drawn anywhere
+                    if not why:
+                        why = {"kind": "unplaced", "hop": an, "method": None, "label": None}
+                        note = f"No usable location of its own, and its reply time is too different from hop {an}'s to place it there"
+                elif g is None or km((ag["lat"], ag["lon"]), (g["lat"], g["lon"])) > limit:
                     was = describe(g) if g else None
                     why = {"kind": "timing", "hop": an, "method": g and g["method"], "label": g and g["label"]}
                     g = dict(ag, method="estimated", detail=f"near hop {an}")

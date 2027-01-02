@@ -29,13 +29,13 @@ def main():
     handler = functools.partial(LocalPage, directory="web")
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        for width in (390, 1280, 1366):
+        for width in (390, 760, 1280, 1366, 1680):
             with tempfile.TemporaryDirectory() as profile:
                 result = subprocess.run([chrome, "--headless", "--disable-gpu", "--disable-background-networking",
                                          "--user-data-dir=" + profile, f"--window-size={width},900",
                                          "--virtual-time-budget=20000", "--dump-dom",
                                          f"http://127.0.0.1:{server.server_port}/"],
-                                        capture_output=True, text=True, timeout=35)
+                                        capture_output=True, text=True, timeout=60)
                 if '<title>PASS</title>' not in result.stdout:
                     print(result.stderr[-900:], result.stdout[:900])
                     raise SystemExit(f"Browser check failed at {width}px")

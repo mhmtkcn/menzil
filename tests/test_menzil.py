@@ -113,6 +113,13 @@ class Placement(unittest.TestCase):
         self.assertTrue(out[1]["geo"]["label"].startswith("Miami"))
         self.assertIn("shown beside hop 1", out[1]["note"])
 
+    def test_late_hop_without_location_is_not_guessed(self):
+        hops = [hop(1, "8.8.4.4", "be2.mia1.example.net", 0.2), hop(2, "9.9.9.9", None, 4.0), hop(3, "9.9.9.10", None, 11.9)]
+        out = menzil.place_hops(hops, MIAMI, {}, {})
+        self.assertEqual(out[1]["geo"]["method"], "estimated")
+        self.assertIsNone(out[2]["geo"])
+        self.assertEqual(out[2]["why"]["kind"], "unplaced")
+
     def test_private_hops_untouched(self):
         h = dict(hop(1, "10.0.0.1"), public=False)
         out = menzil.place_hops([h], MIAMI, {}, {})[0]

@@ -39,7 +39,7 @@
       const line = obj => new TextEncoder().encode(JSON.stringify(obj) + '\n');
       return new Response(new ReadableStream({ start(c) {
         c.enqueue(line({ type: 'start', target: 'cut.example', ip: '192.0.2.8', source: { ip: '192.0.2.5', geo: geo('BR') } }));
-        c.enqueue(line({ type: 'hops', hops: [{ hop: 1, ip: '192.0.2.3', name: 'edge-1.example.net', as: 'AS64500 Example Telecommunications Ltd', geo: { ...geo('US'), label: 'Example City, Example Province, US' },
+        c.enqueue(line({ type: 'hops', hops: [{ hop: 1, ip: '2600:1700:abcd:1230:9c4f:12ab:34cd:56ef', name: 'edge-1.example.net', as: 'AS64500 Example Telecommunications Ltd', geo: { ...geo('US'), label: 'Example City, Example Province, US' },
           loss: 0, avg: 314.5, best: 292.3, worst: 358.8, jitter: 33.3, cable: { from: 0, land: true, guesses: [{ id: 'a', name: 'Example-1', from: 'Example Beach, United States', to: 'Example Bay, United Kingdom' }, { name: 'Example-2' }] } }] }));
         setTimeout(() => c.close(), 50);
       } }), { headers: { 'Content-Type': 'application/x-ndjson' } });
@@ -50,6 +50,12 @@
         c.enqueue(line({ type: 'start', target: 'early.example', ip: '192.0.2.8', source: { ip: '192.0.2.5', geo: geo('BR') } }));
         c.enqueue(line({ type: 'hops', hops: [{ hop: 1, ip: '192.0.2.3', geo: geo('US') }] }));
       } }), { headers: { 'Content-Type': 'application/x-ndjson' } });
+    }
+    if (q.get('host') === 'two.example') {   // as saved before 2027: a late hop without a location was drawn beside hop 1
+      const ip = fam === '6' ? '2001:db8::9' : '192.0.2.9', late = fam === '6' ? 30 : 11.9;
+      return Response.json({ target: 'two.example', ip, cycles: 3, time: 1700000000, source: { ip: '192.0.2.5', geo: geo('BR') }, hops: [
+        { hop: 1, ip: '192.0.2.3', geo: geo('US'), loss: 0, avg: 0.3, best: 0.2, worst: 0.4 },
+        { hop: 2, ip, geo: { ...geo('US'), method: 'estimated', detail: 'near hop 1' }, why: { kind: 'timing', hop: 1, method: null, label: null }, loss: 0, avg: late, best: late, worst: late, jitter: 1 }] });
     }
     if (q.get('host') === 'proxy.example') return new Response('<html>', { status: 200 });
     if (q.get('host') === 'offline.example') throw new TypeError('Failed to fetch');
@@ -154,6 +160,17 @@
       node('livestop').click(); await wait(100);
       assert(/You stopped this trace before/.test(node('story').textContent) && !/not reached/.test(node('results').textContent), 'an early stop is not reported as unreachable');
       history.back(); await wait(150);
+      node('host').value = 'two.example'; node('go').click(); await wait(150);
+      assert(/location is unknown.*up to about 1,200 km/.test(node('story').textContent) && !/Miami/.test(node('story').textContent), 'a late hop is not placed by guesswork');
+      assert(!node('map').querySelector('.pin.dst') && !node('summary').textContent.includes('km'), 'no pin or path length for an unknown place');
+      node('dual').click(); await wait(150);
+      assert(node('story').textContent.includes('IPv4 was 18.1 ms faster than IPv6'), 'the summary says which version was faster');
+      assert(!node('cmp').hidden && node('cmp').textContent.includes('2 hops') && node('cmp').textContent.includes('location unknown') && !node('cmp').textContent.includes('→ 2'), 'the comparison answers once');
+      assert(node('cmp').getBoundingClientRect().top < node('summary').getBoundingClientRect().top, 'the comparison comes before the facts');
+      node('story').querySelector('.seecmp').click();
+      assert(document.activeElement === node('cmp'), 'the summary leads to the comparison');
+      history.back(); await wait(150); history.back(); await wait(150);
+      assert(location.href === before, 'Back after a comparison');
       assert(node('map').querySelector('.pin') && node('whole').hidden, 'the page moving the map is not the visitor leaving the route');
       // CI runs on a fast clock that may skip animation frames, so the map moves at once until the popup position is checked.
       const media = window.matchMedia, pan = L.Map.prototype.panBy;
@@ -227,7 +244,7 @@
       node('play').click(); await wait(200);
       assert(location.search === '?r=aaaaaaaaaa', 'first frame');
       await wait(3400);
-      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 9, 'replay');
+      assert(location.search.includes('vs=aaaaaaaaaa') && count === 2 && challenges === 11, 'replay');
       assert(node('changes').children.length > 0 && !/⇒/.test(node('changes').textContent), 'each change has its own line');
       assert(node('mapcard').nextElementSibling === node('machine'), 'Time Machine sits with the map');
       assert(node('cmp').hidden && node('changes').textContent.includes('Avg latency'), 'one place says what changed');
@@ -254,6 +271,7 @@
         assert(document.documentElement.scrollWidth <= innerWidth + 1, 'overflow ' + lang);
       }
       document.querySelector('.traceme').click(); await wait(150);
+      assert(/Private · not saved/.test(node('story').textContent) && /your connection \(/.test(node('story').textContent), 'a private trace of the visitor says so');
       assert(node('machine').hidden && !location.search && !document.title.includes('192.0.2.4'), 'privacy');
       assert(!localStorage.getItem('menzil-history:/').includes('192.0.2.4'), 'local history');
       assert([...node('chips').querySelectorAll('span')].some(x => x.textContent === 'Try:'), 'examples have their own label');

@@ -59,7 +59,9 @@ page says why.
 
 **Estimated hops.** A hop with only weak evidence that answers about as fast
 as the last confidently placed hop is drawn beside that hop and marked
-*estimated*.
+*estimated*. A hop with no location of its own is drawn there only when its
+reply time is within 5 ms of that hop; otherwise its location is shown as
+unknown.
 
 Every hop on the page shows which method placed it.
 
