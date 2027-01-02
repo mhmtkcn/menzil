@@ -125,10 +125,13 @@
       assert(!node('tbody').querySelector('.picked'), 'Escape closes the popup');
       await wait(300);
       const pinIcon = node('map').querySelector('.leaflet-marker-icon');
-      pinIcon.click(); await wait(500);
-      const popup = [...document.querySelectorAll('.leaflet-popup')].pop(), card = node('map').getBoundingClientRect();
-      assert(popup.getBoundingClientRect().top >= card.top - 1, 'the popup stays inside the map');
-      const close = popup.querySelector('.leaflet-popup-close-button');
+      pinIcon.click();
+      const popup = () => [...document.querySelectorAll('.leaflet-popup')].pop();
+      const inside = () => popup() && popup().getBoundingClientRect().top >= node('map').getBoundingClientRect().top - 1;
+      for (let i = 0; i < 30 && (i < 5 || !inside()); i++) await wait(100);   // the map may still be moving from the step before
+      assert(inside(), 'the popup stays inside the map');
+      assert(getComputedStyle(popup().querySelector('.picked')).fontWeight === '400', 'marking a hop does not widen its popup');
+      const close = popup().querySelector('.leaflet-popup-close-button');
       close.focus(); close.click();
       assert(document.activeElement.classList.contains('leaflet-marker-icon'), 'closing a popup leads back to its pin');
       await wait(300);
